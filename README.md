@@ -159,6 +159,19 @@ Open http://localhost:3000. The placeholder pages are:
 
 Press `Ctrl + C` to stop the frontend.
 
+### Step 5: Check everything is connected
+
+With both apps running, check each of these:
+
+| Check | How | Expected result |
+| ----- | --- | --------------- |
+| Backend is up | Open http://localhost:8080/api/health | `{"status":"UP","application":"RescueLink","database":"UP"}` |
+| Database works | In `backend`, run `.\mvnw.cmd test` (Windows) or `./mvnw test` | `DatabaseConnectionTests` passes (it writes and reads a temporary row) |
+| Live updates work | Open http://localhost:8080/api/events/test | Shows `event:test` and `SSE connected` |
+| Frontend reaches backend | Open http://localhost:3000 | `Backend status: UP`, `Database status: UP`, `SSE status: SSE connected at ...` |
+
+If the home page shows `Backend unavailable`, the backend is not running or `.env.local` points to the wrong address.
+
 ### Daily routine
 
 After the first setup, you only need two terminals:
@@ -190,6 +203,7 @@ Run `git pull` first, then `npm install` again if someone changed `package.json`
 | `Port 3000 is in use` | Next.js offers another port such as 3001. Use the URL it prints. |
 | `JAVA_HOME is not defined` or the wrong Java version | Install JDK 21 and set `JAVA_HOME` to its install folder, then open a new terminal. |
 | `./mvnw: Permission denied` (macOS / Linux) | Run `chmod +x mvnw` once. |
+| PowerShell says `npm.ps1 cannot be loaded because running scripts is disabled` | Use `npm.cmd` instead, for example `npm.cmd install` and `npm.cmd run dev`. |
 | Frontend calls fail with a CORS error | Make sure the backend is running and the frontend runs on http://localhost:3000. |
 
 ## Team ownership

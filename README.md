@@ -4,6 +4,7 @@ Hospital Ambulance Emergency Dispatch System: an educational prototype that demo
 
 - Architecture diagram: [docs/architecture/system-architecture.png](docs/architecture/system-architecture.png)
 - API contract: [docs/api-contract.md](docs/api-contract.md)
+- UI theme and shared components: [docs/ui-theme.md](docs/ui-theme.md)
 
 ## Tech stack
 
@@ -168,9 +169,9 @@ With both apps running, check each of these:
 | Backend is up | Open http://localhost:8080/api/health | `{"status":"UP","application":"RescueLink","database":"UP"}` |
 | Database works | In `backend`, run `.\mvnw.cmd test` (Windows) or `./mvnw test` | `DatabaseConnectionTests` passes (it writes and reads a temporary row) |
 | Live updates work | Open http://localhost:8080/api/events/test | Shows `event:test` and `SSE connected` |
-| Frontend reaches backend | Open http://localhost:3000 | `Backend status: UP`, `Database status: UP`, `SSE status: SSE connected at ...` |
+| Frontend reaches backend | Open http://localhost:3000 and look at the footer | **API**, **Database** and **Live updates** all show a green dot |
 
-If the home page shows `Backend unavailable`, the backend is not running or `.env.local` points to the wrong address.
+If a dot is red, the backend is not running, or `.env.local` points to the wrong address.
 
 ### Daily routine
 

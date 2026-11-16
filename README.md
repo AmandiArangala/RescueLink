@@ -26,24 +26,171 @@ Hospital Ambulance Emergency Dispatch System: an educational prototype that demo
 
 ## Getting started
 
-### Backend
+### Step 1: Install the tools (once per computer)
+
+| Tool | Version | Check with | Download |
+| ---- | ------- | ---------- | -------- |
+| Git | any recent | `git --version` | https://git-scm.com/downloads |
+| Java JDK | **21** | `java -version` | https://adoptium.net (Temurin 21) |
+| Node.js | **20.9 or newer** (LTS recommended) | `node -v` and `npm -v` | https://nodejs.org |
+
+You do **not** need to install Maven. The backend includes the Maven Wrapper (`mvnw` / `mvnw.cmd`), which downloads the right Maven version the first time you run it.
+
+If `java -version` shows a version other than 21, install JDK 21 and set `JAVA_HOME` to its folder.
+
+### Step 2: Get the code
+
+```bash
+git clone <repository-url>
+cd RescueLink
+```
+
+### Step 3: Run the backend (Spring Boot)
+
+All backend commands run inside the `backend` folder.
+
+**3.1 Go to the backend folder**
 
 ```bash
 cd backend
-cp .env.example .env      # fill in Neon credentials
-./mvnw spring-boot:run    # Windows: mvnw.cmd spring-boot:run
 ```
 
-Run from the `backend/` folder so Spring finds `.env`. Neon suspends idle databases, so warm it up before a demo.
+**3.2 Create your `.env` file**
 
-### Frontend
+Copy the template:
+
+```bash
+# Windows (PowerShell)
+Copy-Item .env.example .env
+
+# Windows (Command Prompt)
+copy .env.example .env
+
+# macOS / Linux
+cp .env.example .env
+```
+
+Open `backend/.env` and fill in the Neon database values. Ask the project lead for them:
+
+```properties
+DB_URL=jdbc:postgresql://<neon-host>/rescuelink?sslmode=require
+DB_USERNAME=<neon-username>
+DB_PASSWORD=<neon-password>
+```
+
+Never commit `.env`. It is already listed in `.gitignore`.
+
+**3.3 Start the backend**
+
+The first run downloads Maven and all Java libraries, so it takes a few minutes. Later runs are fast.
+
+```bash
+# Windows (PowerShell)
+.\mvnw.cmd spring-boot:run
+
+# Windows (Command Prompt)
+mvnw.cmd spring-boot:run
+
+# macOS / Linux
+chmod +x mvnw        # first time only
+./mvnw spring-boot:run
+```
+
+**3.4 Check it is running**
+
+The terminal should end with a line like:
+
+```
+Started RescuelinkApplication in 6.5 seconds
+```
+
+The API is now at http://localhost:8080/api. No endpoints exist yet, so opening that URL shows a 404 error page. That is expected.
+
+Keep this terminal open. Press `Ctrl + C` to stop the backend.
+
+### Step 4: Run the frontend (Next.js)
+
+Open a **second terminal** and start from the project root (`RescueLink`).
+
+**4.1 Go to the frontend folder**
 
 ```bash
 cd frontend
-cp .env.local.example .env.local
-npm install
-npm run dev               # http://localhost:3000
 ```
+
+**4.2 Install the packages (first time, and whenever `package.json` changes)**
+
+```bash
+npm install
+```
+
+This installs Next.js, React, Tailwind CSS, shadcn/ui and everything else listed in `package.json` into `node_modules`.
+
+**4.3 Create your environment file**
+
+```bash
+# Windows (PowerShell)
+Copy-Item .env.local.example .env.local
+
+# Windows (Command Prompt)
+copy .env.local.example .env.local
+
+# macOS / Linux
+cp .env.local.example .env.local
+```
+
+It contains one setting, the backend address:
+
+```properties
+NEXT_PUBLIC_API_URL=http://localhost:8080/api
+```
+
+**4.4 Start the frontend**
+
+```bash
+npm run dev
+```
+
+Open http://localhost:3000. The placeholder pages are:
+
+- http://localhost:3000/report
+- http://localhost:3000/dispatcher
+- http://localhost:3000/operator
+
+Press `Ctrl + C` to stop the frontend.
+
+### Daily routine
+
+After the first setup, you only need two terminals:
+
+| Terminal | Folder | Command |
+| -------- | ------ | ------- |
+| 1 | `backend` | `.\mvnw.cmd spring-boot:run` (Windows) or `./mvnw spring-boot:run` |
+| 2 | `frontend` | `npm run dev` |
+
+Run `git pull` first, then `npm install` again if someone changed `package.json`.
+
+### Other useful commands
+
+| What | Folder | Command |
+| ---- | ------ | ------- |
+| Run backend tests | `backend` | `.\mvnw.cmd test` or `./mvnw test` |
+| Build the backend JAR | `backend` | `.\mvnw.cmd clean package` or `./mvnw clean package` |
+| Check frontend code style | `frontend` | `npm run lint` |
+| Production build of the frontend | `frontend` | `npm run build` |
+| Add a shadcn/ui component | `frontend` | `npx shadcn@latest add card` (replace `card` with any component name) |
+
+### Troubleshooting
+
+| Problem | Fix |
+| ------- | --- |
+| `Could not resolve placeholder 'DB_URL'` | `backend/.env` is missing, or you started the backend from the wrong folder. Run the command inside `backend`. |
+| Database connection timeout on first start | Neon pauses idle databases. Wait a few seconds and start again. Warm it up before a demo. |
+| `Port 8080 was already in use` | Another backend is still running. Stop it with `Ctrl + C`, or close the old terminal. |
+| `Port 3000 is in use` | Next.js offers another port such as 3001. Use the URL it prints. |
+| `JAVA_HOME is not defined` or the wrong Java version | Install JDK 21 and set `JAVA_HOME` to its install folder, then open a new terminal. |
+| `./mvnw: Permission denied` (macOS / Linux) | Run `chmod +x mvnw` once. |
+| Frontend calls fail with a CORS error | Make sure the backend is running and the frontend runs on http://localhost:3000. |
 
 ## Team ownership
 

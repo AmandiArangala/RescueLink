@@ -10,3 +10,18 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   }
   return res.json() as Promise<T>;
 }
+
+export type HealthResponse = {
+  status: string;
+  application: string;
+  database: string;
+};
+
+/** Setup check: calls GET /api/health. */
+export async function checkBackend(): Promise<HealthResponse> {
+  const response = await fetch(`${API_URL}/health`, { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error("Backend connection failed");
+  }
+  return response.json();
+}

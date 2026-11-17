@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Ambulance,
   Check,
@@ -9,7 +10,6 @@ import {
   Phone,
   Radio,
   RefreshCw,
-  Siren,
   X,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -17,7 +17,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ApiError, apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, operatorHeaders } from "@/lib/api";
 import { subscribe } from "@/lib/events";
 import type {
   ActionResponse,
@@ -27,28 +27,28 @@ import type {
 
 const AMBULANCES = ["AMB-01", "AMB-02", "AMB-03"] as const;
 
-function operatorHeaders(ambulanceId: string): HeadersInit {
-  return {
-    "X-Role": "OPERATOR",
-    "X-Ambulance-Id": ambulanceId,
-  };
+export default function OperatorPage() {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-6xl px-4 py-10">Loading operator console...</div>}>
+      <OperatorDashboard />
+    </Suspense>
+  );
 }
 
-export default function OperatorPage() {
-  const [ambulanceId, setAmbulanceId] = useState("AMB-01");
+function OperatorDashboard() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedFromUrl = searchParams.get("ambulance");
+  const ambulanceId =
+    selectedFromUrl && AMBULANCES.includes(selectedFromUrl as (typeof AMBULANCES)[number])
+      ? selectedFromUrl
+      : "AMB-01";
   const [current, setCurrent] = useState<OperatorCurrentResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [waiting, setWaiting] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
-
-  useEffect(() => {
-    const selected = new URLSearchParams(window.location.search).get("ambulance");
-    if (selected && AMBULANCES.includes(selected as (typeof AMBULANCES)[number])) {
-      setAmbulanceId(selected);
-    }
-  }, []);
 
   const assignment = current?.assignment ?? current?.currentAssignment ?? null;
   const report = current?.report ?? current?.currentReport ?? null;
@@ -79,7 +79,8 @@ export default function OperatorPage() {
   }, [ambulanceId]);
 
   useEffect(() => {
-    void loadCurrent();
+    const frame = window.requestAnimationFrame(() => void loadCurrent());
+    return () => window.cancelAnimationFrame(frame);
   }, [loadCurrent]);
 
   useEffect(() => {
@@ -89,12 +90,12 @@ export default function OperatorPage() {
         setWaiting("");
         void loadCurrent();
       },
+      () => void loadCurrent(),
     );
   }, [ambulanceId, loadCurrent]);
 
   useEffect(() => {
     if (!assignment?.responseDeadline) {
-      setSecondsLeft(null);
       return;
     }
     const update = () => {
@@ -104,16 +105,18 @@ export default function OperatorPage() {
       );
       setSecondsLeft(remaining);
     };
-    update();
+    const initial = window.requestAnimationFrame(update);
     const timer = window.setInterval(update, 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.cancelAnimationFrame(initial);
+      window.clearInterval(timer);
+    };
   }, [assignment?.responseDeadline]);
 
   const selectAmbulance = (id: string) => {
-    setAmbulanceId(id);
     const url = new URL(window.location.href);
     url.searchParams.set("ambulance", id);
-    window.history.replaceState({}, "", url);
+    router.replace(`${url.pathname}${url.search}`);
   };
 
   async function sendDecision(decision: "ACCEPT" | "DECLINE") {
@@ -127,7 +130,9 @@ export default function OperatorPage() {
         headers: operatorHeaders(ambulanceId),
         body: JSON.stringify({ assignmentId: assignment.id, decision }),
       });
-      window.setTimeout(() => setWaiting((value) => value), 0);
+      window.setTimeout(() => {
+        setWaiting((value) => value === "Waiting for simulator..." ? "" : value);
+      }, 5_500);
     } catch (caught) {
       setWaiting("");
       setError(caught instanceof ApiError ? caught.message : "Decision could not be submitted.");
@@ -277,7 +282,9 @@ export default function OperatorPage() {
                         Response window
                       </div>
                       <span className="font-mono text-3xl font-semibold tabular-nums">
-                        {secondsLeft === null ? "--" : `0:${String(secondsLeft).padStart(2, "0")}`}
+                        {secondsLeft === null
+                          ? "--"
+                          : `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`}
                       </span>
                     </div>
                     <div className="mt-4 grid grid-cols-2 gap-3">

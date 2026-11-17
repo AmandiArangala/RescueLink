@@ -29,6 +29,13 @@ export class ApiError extends Error {
   }
 }
 
+export function operatorHeaders(ambulanceId: string): HeadersInit {
+  return {
+    "X-Role": "OPERATOR",
+    "X-Ambulance-Id": ambulanceId,
+  };
+}
+
 export type HealthResponse = {
   status: string;
   application: string;

@@ -67,7 +67,7 @@ export function EmergencyTypePicker({
               onClick={() => onChange(option.type)}
               onKeyDown={(e) => handleKeyDown(e, index)}
               className={cn(
-                "group relative flex flex-col items-start gap-2.5 rounded-xl border p-3.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 active:scale-[0.98]",
+                "group relative flex w-full min-w-0 flex-col items-start gap-2.5 rounded-xl border p-3 sm:p-3.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 active:scale-[0.98]",
                 isSelected
                   ? "border-foreground bg-primary/5 ring-1 ring-foreground shadow-sm"
                   : cn(

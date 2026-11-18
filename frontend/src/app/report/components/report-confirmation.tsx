@@ -130,38 +130,38 @@ export function ReportConfirmation({ report, onReset }: ReportConfirmationProps)
             </h3>
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               {/* Emergency Type */}
-              <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
+              <div className="flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
                   <TypeIcon className="size-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium text-muted-foreground">Emergency Nature</p>
-                  <p className="text-sm font-semibold text-foreground leading-snug">{typeLabel}</p>
+                  <p className="text-sm font-semibold text-foreground leading-snug break-words">{typeLabel}</p>
                   <p className="text-[11px] font-mono text-muted-foreground">{report.emergencyType}</p>
                 </div>
               </div>
 
               {/* Location */}
-              <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
+              <div className="flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
                   <MapPin className="size-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium text-muted-foreground">Incident Location</p>
-                  <p className="text-sm font-semibold text-foreground leading-snug">{report.locationText}</p>
+                  <p className="text-sm font-semibold text-foreground leading-snug break-words">{report.locationText}</p>
                 </div>
               </div>
 
               {/* Callback Phone */}
-              <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
+              <div className="flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
                   <Phone className="size-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium text-muted-foreground">Callback Phone</p>
                   <a
                     href={`tel:${report.reporterPhone}`}
-                    className="text-sm font-semibold text-foreground underline-offset-4 hover:underline leading-snug"
+                    className="text-sm font-semibold text-foreground underline-offset-4 hover:underline leading-snug break-all sm:break-normal"
                   >
                     {report.reporterPhone}
                   </a>
@@ -169,13 +169,13 @@ export function ReportConfirmation({ report, onReset }: ReportConfirmationProps)
               </div>
 
               {/* Description */}
-              <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
+              <div className="flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
                   <FileText className="size-5" aria-hidden="true" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium text-muted-foreground">Additional Notes</p>
-                  <p className="text-sm text-foreground leading-snug">
+                  <p className="text-sm text-foreground leading-snug break-words">
                     {report.description ? (
                       report.description
                     ) : (

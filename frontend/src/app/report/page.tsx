@@ -95,7 +95,7 @@ export default function ReportPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-12 sm:px-6">
+    <div className="mx-auto max-w-6xl px-3.5 py-6 sm:px-6 sm:py-12">
       <PageHeader
         title="Report an emergency"
         description="Submit immediate patient details, incident location, and callback number for priority ambulance dispatch."
@@ -110,7 +110,7 @@ export default function ReportPage() {
         }
       />
 
-      <div className="mt-8 sm:mt-10">
+      <div className="mt-6 sm:mt-10">
         {submittedReport ? (
           <ReportConfirmation report={submittedReport} onReset={handleReset} />
         ) : (

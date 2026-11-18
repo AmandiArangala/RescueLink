@@ -1,6 +1,15 @@
 "use client";
 
-import { CheckCircle2, MapPin, Phone, FileText, AlertCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  MapPin,
+  Phone,
+  FileText,
+  AlertCircle,
+  Radio,
+  Ambulance,
+  Check,
+} from "lucide-react";
 import {
   Card,
   CardContent,
@@ -69,6 +78,47 @@ export function ReportConfirmation({ report, onReset }: ReportConfirmationProps)
             </span>
           </div>
 
+          {/* 3-Step Live Dispatch Timeline */}
+          <div className="rounded-xl border border-border bg-card p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-4">
+              Dispatch Progression
+            </p>
+            <div className="relative grid grid-cols-1 gap-4 sm:grid-cols-3">
+              {/* Step 1: Complete */}
+              <div className="flex items-center sm:flex-col sm:items-start gap-3">
+                <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-semibold">
+                  <Check className="size-4 text-primary-foreground" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-foreground">1. Report Received</p>
+                  <p className="text-[11px] text-muted-foreground">Incident logged into system</p>
+                </div>
+              </div>
+
+              {/* Step 2: Active */}
+              <div className="flex items-center sm:flex-col sm:items-start gap-3">
+                <div className="flex size-7 shrink-0 items-center justify-center rounded-full border border-emergency/40 bg-emergency-soft text-emergency text-xs font-semibold">
+                  <span className="size-2 rounded-full bg-emergency animate-ping" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-foreground">2. Unit Reservation</p>
+                  <p className="text-[11px] text-muted-foreground">Matching nearest ambulance</p>
+                </div>
+              </div>
+
+              {/* Step 3: Upcoming */}
+              <div className="flex items-center sm:flex-col sm:items-start gap-3 opacity-60">
+                <div className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-xs text-muted-foreground">
+                  <Ambulance className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-foreground">3. Crew En-Route</p>
+                  <p className="text-[11px] text-muted-foreground">Paramedic mission active</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Submitted Incident Details Grid */}
           <div className="space-y-2">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -133,12 +183,29 @@ export function ReportConfirmation({ report, onReset }: ReportConfirmationProps)
             </div>
           </div>
 
-          {/* Slots for Notice and Actions */}
+          {/* Reassurance Public Notice Banner */}
+          <div className="rounded-xl border border-border bg-secondary/50 p-4">
+            <div className="flex items-start gap-3">
+              <Radio className="mt-0.5 size-4 text-emergency shrink-0" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-foreground">
+                  Direct Hospital Dispatch Connection Active
+                </p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Your report is actively queued at the Colombo Central Dispatch Desk. Keep line{" "}
+                  <strong className="text-foreground">{report.reporterPhone}</strong> accessible.
+                  Paramedic crews may call for route confirmation upon approach.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Slot for Reset Actions */}
           <div
             id="confirmation-actions-slot"
             className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground"
           >
-            Reassurance notice and action triggers will be mounted here.
+            Action buttons (Submit Another Report / Home navigation) will be mounted here.
           </div>
         </CardContent>
       </Card>

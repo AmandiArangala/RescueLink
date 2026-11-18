@@ -13,6 +13,7 @@ import {
 import { PhoneCall, ShieldAlert, Clock, AlertTriangle } from "lucide-react";
 import { ReportForm } from "./components/report-form";
 import { DEFAULT_REPORT_FORM } from "./constants";
+import { validateReportForm } from "./validation";
 import type { EmergencyReport, ReportFormData, ReportFormErrors } from "@/types";
 
 export default function ReportPage() {
@@ -21,9 +22,30 @@ export default function ReportPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<ReportFormErrors>({});
 
+  const handleFormChange = (updatedData: ReportFormData) => {
+    setFormData(updatedData);
+    // Real-time error dismissal when user corrects the field
+    setErrors((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      const next = { ...prev };
+      if (updatedData.emergencyType && next.emergencyType) delete next.emergencyType;
+      if (updatedData.locationText.trim() && next.locationText) delete next.locationText;
+      if (updatedData.reporterPhone.trim() && next.reporterPhone) delete next.reporterPhone;
+      if (updatedData.description.length <= 500 && next.description) delete next.description;
+      return next;
+    });
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    // Validation and live API submission are implemented in Day 2 (Commits 13 & 21)
+    const result = validateReportForm(formData);
+    setErrors(result.errors);
+
+    if (!result.isValid) {
+      return;
+    }
+
+    // Live API submission is integrated in Day 2, Commit 21
   };
 
   return (
@@ -70,7 +92,7 @@ export default function ReportPage() {
                 <CardContent className="pt-2">
                   <ReportForm
                     data={formData}
-                    onChange={setFormData}
+                    onChange={handleFormChange}
                     onSubmit={handleSubmit}
                     errors={errors}
                     isSubmitting={isSubmitting}

@@ -1,6 +1,6 @@
 "use client";
 
-import { MapPin } from "lucide-react";
+import { MapPin, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PREDEFINED_LOCATIONS } from "../constants";
 
@@ -17,10 +17,16 @@ export function LocationPicker({
   error,
   disabled = false,
 }: LocationPickerProps) {
+  const handleClear = () => {
+    if (!disabled) {
+      onChange("");
+    }
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <label className="text-sm font-medium text-foreground">
+        <label htmlFor="custom-location-input" className="text-sm font-medium text-foreground">
           2. Incident Location <span className="text-emergency">*</span>
         </label>
         <span className="text-xs text-muted-foreground">Select campus landmark or type below</span>
@@ -50,12 +56,54 @@ export function LocationPicker({
                   disabled && "cursor-not-allowed opacity-50 active:scale-100"
                 )}
               >
-                <MapPin className={cn("size-3.5 shrink-0", isSelected ? "text-primary-foreground" : "text-muted-foreground")} aria-hidden="true" />
+                <MapPin
+                  className={cn(
+                    "size-3.5 shrink-0",
+                    isSelected ? "text-primary-foreground" : "text-muted-foreground"
+                  )}
+                  aria-hidden="true"
+                />
                 <span>{location}</span>
               </button>
             );
           })}
         </div>
+      </div>
+
+      {/* Custom Location Text Input with Leading Icon & Clear Button */}
+      <div className="relative">
+        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
+          <MapPin className="size-4 text-muted-foreground" aria-hidden="true" />
+        </div>
+
+        <input
+          id="custom-location-input"
+          type="text"
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Or type specific building, floor, room number, or street..."
+          aria-label="Incident location"
+          aria-invalid={Boolean(error)}
+          className={cn(
+            "w-full rounded-xl border bg-background py-2.5 pl-10 pr-10 text-sm text-foreground transition-all duration-150 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2",
+            error
+              ? "border-destructive/60 focus-visible:ring-destructive/60"
+              : "border-border hover:border-foreground/30",
+            disabled && "cursor-not-allowed bg-muted/40 opacity-60"
+          )}
+        />
+
+        {value && !disabled && (
+          <button
+            type="button"
+            onClick={handleClear}
+            aria-label="Clear location input"
+            className="absolute inset-y-0 right-0 flex items-center pr-3 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {error && (
@@ -66,4 +114,3 @@ export function LocationPicker({
     </div>
   );
 }
-

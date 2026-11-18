@@ -24,7 +24,7 @@ export function ReportForm({
   isSubmitting = false,
 }: ReportFormProps) {
   return (
-    <form onSubmit={onSubmit} noValidate className="space-y-6">
+    <form onSubmit={onSubmit} noValidate className="space-y-6 sm:space-y-7">
       <EmergencyTypePicker
         value={data.emergencyType}
         onChange={(emergencyType) => onChange({ ...data, emergencyType })}
@@ -32,7 +32,7 @@ export function ReportForm({
         disabled={isSubmitting}
       />
 
-      <div className="border-t pt-6">
+      <div className="border-t border-border/80 pt-6">
         <LocationPicker
           value={data.locationText}
           onChange={(locationText) => onChange({ ...data, locationText })}
@@ -41,7 +41,7 @@ export function ReportForm({
         />
       </div>
 
-      <div className="border-t pt-6">
+      <div className="border-t border-border/80 pt-6">
         <PhoneInput
           value={data.reporterPhone}
           onChange={(reporterPhone) => onChange({ ...data, reporterPhone })}
@@ -50,7 +50,7 @@ export function ReportForm({
         />
       </div>
 
-      <div className="border-t pt-6">
+      <div className="border-t border-border/80 pt-6">
         <DescriptionInput
           value={data.description}
           onChange={(description) => onChange({ ...data, description })}
@@ -59,10 +59,9 @@ export function ReportForm({
         />
       </div>
 
-      <div className="border-t pt-6">
+      <div className="border-t border-border/80 pt-6 sm:pt-7">
         <SubmitButton isSubmitting={isSubmitting} />
       </div>
     </form>
   );
 }
-

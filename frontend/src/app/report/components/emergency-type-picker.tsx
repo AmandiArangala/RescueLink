@@ -3,7 +3,8 @@
 import type { KeyboardEvent } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { EMERGENCY_TYPE_OPTIONS, type EmergencyTypeOption } from "../constants";
+import type { EmergencyTypeOption } from "../constants";
+import { EMERGENCY_TYPE_OPTIONS } from "../constants";
 import type { EmergencyType } from "@/types";
 
 interface EmergencyTypePickerProps {
@@ -32,7 +33,9 @@ export function EmergencyTypePicker({
     if (targetIndex !== -1) {
       e.preventDefault();
       const targetOption = EMERGENCY_TYPE_OPTIONS[targetIndex];
-      onChange(targetOption.type);
+      if (targetOption) {
+        onChange(targetOption.type);
+      }
     }
   };
 
@@ -64,7 +67,7 @@ export function EmergencyTypePicker({
               onClick={() => onChange(option.type)}
               onKeyDown={(e) => handleKeyDown(e, index)}
               className={cn(
-                "group relative flex flex-col items-start gap-2.5 rounded-xl border p-3.5 text-left motion-safe:transition-all motion-safe:duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 active:scale-[0.98]",
+                "group relative flex flex-col items-start gap-2.5 rounded-xl border p-3.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 active:scale-[0.98]",
                 isSelected
                   ? "border-foreground bg-primary/5 ring-1 ring-foreground shadow-sm"
                   : cn(
@@ -79,22 +82,22 @@ export function EmergencyTypePicker({
                   className={cn(
                     "flex size-9 items-center justify-center rounded-lg transition-colors duration-150",
                     isSelected
-                      ? "bg-primary text-primary-foreground shadow-xs"
+                      ? "bg-primary text-primary-foreground"
                       : "bg-secondary text-foreground group-hover:bg-muted"
                   )}
                 >
-                  <Icon className="size-5 shrink-0" aria-hidden />
+                  <Icon className="size-5 shrink-0" aria-hidden="true" />
                 </div>
 
                 {isSelected ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-foreground">
-                    <Check className="size-3 text-emergency" aria-hidden />
+                    <Check className="size-3 text-emergency" aria-hidden="true" />
                     Selected
                   </span>
                 ) : (
                   <span
                     className="size-2 rounded-full border border-border group-hover:border-foreground/40"
-                    aria-hidden
+                    aria-hidden="true"
                   />
                 )}
               </div>

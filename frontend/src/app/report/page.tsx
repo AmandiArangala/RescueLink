@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { PhoneCall, ShieldAlert, Clock, AlertTriangle } from "lucide-react";
 import { ReportForm } from "./components/report-form";
+import { ReportConfirmation } from "./components/report-confirmation";
 import { DEFAULT_REPORT_FORM } from "./constants";
 import { validateReportForm } from "./validation";
 import type { EmergencyReport, ReportFormData, ReportFormErrors } from "@/types";
@@ -21,6 +22,13 @@ export default function ReportPage() {
   const [submittedReport, setSubmittedReport] = useState<EmergencyReport | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<ReportFormErrors>({});
+
+  const handleReset = () => {
+    setFormData(DEFAULT_REPORT_FORM);
+    setSubmittedReport(null);
+    setErrors({});
+    setIsSubmitting(false);
+  };
 
   const handleFormChange = (updatedData: ReportFormData) => {
     setFormData(updatedData);
@@ -72,15 +80,7 @@ export default function ReportPage() {
 
       <div className="mt-8 sm:mt-10">
         {submittedReport ? (
-          /* Confirmation View Slot (implemented in Day 2) */
-          <div
-            id="report-confirmation-container"
-            className="rounded-xl border border-border bg-card p-8 sm:p-12 text-center"
-          >
-            <p className="text-sm text-muted-foreground">
-              Confirmation details will render here upon successful submission.
-            </p>
-          </div>
+          <ReportConfirmation report={submittedReport} onReset={handleReset} />
         ) : (
           /* Main Reporting Form Layout */
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">

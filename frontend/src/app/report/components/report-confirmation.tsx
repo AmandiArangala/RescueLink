@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   CheckCircle2,
   MapPin,
@@ -9,6 +10,8 @@ import {
   Radio,
   Ambulance,
   Check,
+  RotateCcw,
+  Home,
 } from "lucide-react";
 import {
   Card,
@@ -17,6 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { EMERGENCY_TYPE_OPTIONS } from "../constants";
 import type { EmergencyReport } from "@/types";
@@ -200,12 +204,30 @@ export function ReportConfirmation({ report, onReset }: ReportConfirmationProps)
             </div>
           </div>
 
-          {/* Slot for Reset Actions */}
-          <div
-            id="confirmation-actions-slot"
-            className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground"
-          >
-            Action buttons (Submit Another Report / Home navigation) will be mounted here.
+          {/* Action Triggers: Reset / Submit Another & Return to Home */}
+          <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 border-t border-border/80 pt-6">
+            <Link
+              href="/"
+              className={buttonVariants({
+                variant: "outline",
+                size: "lg",
+                className: "w-full sm:w-auto rounded-full gap-2",
+              })}
+            >
+              <Home className="size-4" aria-hidden="true" />
+              <span>Return to Home</span>
+            </Link>
+
+            <Button
+              type="button"
+              onClick={onReset}
+              variant="default"
+              size="lg"
+              className="w-full sm:w-auto rounded-full gap-2 font-medium"
+            >
+              <RotateCcw className="size-4" aria-hidden="true" />
+              <span>Submit Another Report</span>
+            </Button>
           </div>
         </CardContent>
       </Card>

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, MapPin, Phone, FileText, AlertCircle } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -9,6 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { StatusBadge } from "@/components/status-badge";
+import { EMERGENCY_TYPE_OPTIONS } from "../constants";
 import type { EmergencyReport } from "@/types";
 
 interface ReportConfirmationProps {
@@ -29,6 +30,10 @@ export function ReportConfirmation({ report, onReset }: ReportConfirmationProps)
     day: "numeric",
     year: "numeric",
   });
+
+  const typeOption = EMERGENCY_TYPE_OPTIONS.find((opt) => opt.type === report.emergencyType);
+  const TypeIcon = typeOption?.icon ?? AlertCircle;
+  const typeLabel = typeOption?.label ?? report.emergencyType;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -64,12 +69,76 @@ export function ReportConfirmation({ report, onReset }: ReportConfirmationProps)
             </span>
           </div>
 
-          {/* Slots for Details Grid , Notice  and Actions */}
+          {/* Submitted Incident Details Grid */}
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Incident Summary
+            </h3>
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              {/* Emergency Type */}
+              <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
+                  <TypeIcon className="size-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Emergency Nature</p>
+                  <p className="text-sm font-semibold text-foreground leading-snug">{typeLabel}</p>
+                  <p className="text-[11px] font-mono text-muted-foreground">{report.emergencyType}</p>
+                </div>
+              </div>
+
+              {/* Location */}
+              <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
+                  <MapPin className="size-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Incident Location</p>
+                  <p className="text-sm font-semibold text-foreground leading-snug">{report.locationText}</p>
+                </div>
+              </div>
+
+              {/* Callback Phone */}
+              <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
+                  <Phone className="size-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Callback Phone</p>
+                  <a
+                    href={`tel:${report.reporterPhone}`}
+                    className="text-sm font-semibold text-foreground underline-offset-4 hover:underline leading-snug"
+                  >
+                    {report.reporterPhone}
+                  </a>
+                </div>
+              </div>
+
+              {/* Description */}
+              <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
+                  <FileText className="size-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Additional Notes</p>
+                  <p className="text-sm text-foreground leading-snug">
+                    {report.description ? (
+                      report.description
+                    ) : (
+                      <span className="text-muted-foreground italic">None provided</span>
+                    )}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Slots for Notice and Actions */}
           <div
-            id="confirmation-details-slot"
-            className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground"
+            id="confirmation-actions-slot"
+            className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground"
           >
-            Incident summary details, timeline notice, and actions will be mounted here.
+            Reassurance notice and action triggers will be mounted here.
           </div>
         </CardContent>
       </Card>

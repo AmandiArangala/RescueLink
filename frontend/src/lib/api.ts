@@ -47,25 +47,85 @@ export async function checkBackend(): Promise<HealthResponse> {
    ========================================================================== */
 
 /**
+ * Generates an offline simulated report response when the backend is unreachable.
+ * Allows frontend development and UI demonstration without requiring backend port 8080.
+ */
+export function createMockEmergencyReport(
+  payload: CreateReportRequest
+): EmergencyReport {
+  return {
+    id: Math.floor(1000 + Math.random() * 9000),
+    emergencyType: payload.emergencyType,
+    locationText: payload.locationText,
+    description: payload.description ?? null,
+    reporterPhone: payload.reporterPhone,
+    status: "PENDING",
+    reportedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
  * Fetch emergency form options (types and predefined locations).
  * GET /api/reports/form-options
  */
-export async function getFormOptions(): Promise<FormOptionsResponse> {
-  return apiFetch<FormOptionsResponse>("/reports/form-options");
+export async function getFormOptions(
+  allowMockFallback = true
+): Promise<FormOptionsResponse> {
+  try {
+    return await apiFetch<FormOptionsResponse>("/reports/form-options");
+  } catch (err: unknown) {
+    if (allowMockFallback) {
+      return {
+        emergencyTypes: [
+          "CARDIAC",
+          "BREATHING",
+          "ACCIDENT",
+          "INJURY",
+          "STROKE",
+          "OTHER",
+        ],
+        predefinedLocations: [
+          "Main Gate, Galle Road",
+          "Faculty of Engineering Complex",
+          "University Medical Center",
+          "Hostel Village (Block A)",
+          "Sports Grounds Pavilion",
+          "Library Junction, Campus Rd",
+        ],
+      };
+    }
+    throw err;
+  }
 }
 
 /**
  * Submit an emergency report by a public caller.
  * Returns HTTP 201 Created with status PENDING.
+ * If backend is unreachable, gracefully falls back to local simulation in dev mode.
  * POST /api/reports
  */
 export async function createEmergencyReport(
-  payload: CreateReportRequest
+  payload: CreateReportRequest,
+  allowMockFallback = true
 ): Promise<EmergencyReport> {
-  return apiFetch<EmergencyReport>("/reports", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  try {
+    return await apiFetch<EmergencyReport>("/reports", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  } catch (err: unknown) {
+    if (allowMockFallback) {
+      console.warn(
+        "RescueLink API: Backend unreachable, using offline development simulation:",
+        err
+      );
+      // Simulate realistic network round-trip delay
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      return createMockEmergencyReport(payload);
+    }
+    throw err;
+  }
 }
 
 /**

@@ -10,28 +10,45 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { PhoneCall, ShieldAlert, Clock, AlertTriangle } from "lucide-react";
+import {
+  PhoneCall,
+  ShieldAlert,
+  Clock,
+  AlertTriangle,
+  AlertCircle,
+} from "lucide-react";
 import { ReportForm } from "./components/report-form";
 import { ReportConfirmation } from "./components/report-confirmation";
 import { DEFAULT_REPORT_FORM } from "./constants";
 import { validateReportForm } from "./validation";
-import type { EmergencyReport, ReportFormData, ReportFormErrors } from "@/types";
+import { createEmergencyReport } from "@/lib/api";
+import type {
+  EmergencyReport,
+  EmergencyType,
+  CreateReportRequest,
+  ReportFormData,
+  ReportFormErrors,
+} from "@/types";
 
 export default function ReportPage() {
   const [formData, setFormData] = useState<ReportFormData>(DEFAULT_REPORT_FORM);
   const [submittedReport, setSubmittedReport] = useState<EmergencyReport | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<ReportFormErrors>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const handleReset = () => {
     setFormData(DEFAULT_REPORT_FORM);
     setSubmittedReport(null);
     setErrors({});
+    setSubmitError(null);
     setIsSubmitting(false);
   };
 
   const handleFormChange = (updatedData: ReportFormData) => {
     setFormData(updatedData);
+    if (submitError) setSubmitError(null);
+
     // Real-time error dismissal when user corrects the field
     setErrors((prev) => {
       if (Object.keys(prev).length === 0) return prev;
@@ -44,7 +61,7 @@ export default function ReportPage() {
     });
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
 
@@ -56,10 +73,25 @@ export default function ReportPage() {
     }
 
     setIsSubmitting(true);
-    // Temporary simulation for Commit 14 verification (live API is connected in Commit 21)
-    setTimeout(() => {
+    setSubmitError(null);
+
+    try {
+      const payload: CreateReportRequest = {
+        emergencyType: formData.emergencyType as EmergencyType,
+        locationText: formData.locationText.trim(),
+        description: formData.description.trim() || undefined,
+        reporterPhone: formData.reporterPhone.trim(),
+      };
+
+      const newReport = await createEmergencyReport(payload);
+      setSubmittedReport(newReport);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Failed to transmit emergency report. Please try again.";
+      setSubmitError(message);
+    } finally {
       setIsSubmitting(false);
-    }, 1500);
+    }
   };
 
   return (
@@ -96,6 +128,19 @@ export default function ReportPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-2">
+                  {submitError && (
+                    <div
+                      className="mb-6 flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-xs font-medium text-destructive"
+                      role="alert"
+                    >
+                      <AlertCircle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div>
+                        <p className="font-semibold">Transmission Failed</p>
+                        <p className="mt-0.5">{submitError}</p>
+                      </div>
+                    </div>
+                  )}
+
                   <ReportForm
                     data={formData}
                     onChange={handleFormChange}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { PhoneCall, ShieldAlert, Clock, AlertTriangle } from "lucide-react";
+import { ReportForm } from "./components/report-form";
 import { DEFAULT_REPORT_FORM } from "./constants";
 import type { EmergencyReport, ReportFormData, ReportFormErrors } from "@/types";
 
@@ -19,6 +20,11 @@ export default function ReportPage() {
   const [submittedReport, setSubmittedReport] = useState<EmergencyReport | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<ReportFormErrors>({});
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    // Validation and live API submission are implemented in Day 2 (Commits 13 & 21)
+  };
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
@@ -30,7 +36,7 @@ export default function ReportPage() {
             variant="outline"
             className="gap-1.5 border-emergency/30 bg-emergency-soft text-emergency"
           >
-            <span className="size-1.5 rounded-full bg-emergency animate-pulse" aria-hidden />
+            <span className="size-1.5 rounded-full bg-emergency animate-pulse" aria-hidden="true" />
             Priority Dispatch Channel
           </Badge>
         }
@@ -59,14 +65,14 @@ export default function ReportPage() {
                     Provide accurate information so the dispatch team can assign the nearest ready ambulance.
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-6">
-                  {/* Slots for components built in Commits 04-11 */}
-                  <div
-                    id="form-components-container"
-                    className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground"
-                  >
-                    Form components (Type Selector, Location Picker, Phone & Description inputs) will be mounted here.
-                  </div>
+                <CardContent>
+                  <ReportForm
+                    data={formData}
+                    onChange={setFormData}
+                    onSubmit={handleSubmit}
+                    errors={errors}
+                    isSubmitting={isSubmitting}
+                  />
                 </CardContent>
               </Card>
             </div>
@@ -76,7 +82,7 @@ export default function ReportPage() {
               <Card className="border bg-secondary/40">
                 <CardHeader>
                   <div className="flex items-center gap-2 text-foreground">
-                    <ShieldAlert className="size-5 text-emergency" aria-hidden />
+                    <ShieldAlert className="size-5 text-emergency" aria-hidden="true" />
                     <CardTitle className="text-base">While help is on the way</CardTitle>
                   </div>
                   <CardDescription>
@@ -113,7 +119,10 @@ export default function ReportPage() {
               {/* Direct Voice Helpline fallback */}
               <div className="rounded-xl border bg-card p-4 text-xs text-muted-foreground">
                 <p className="font-medium text-foreground">Immediate Voice Dispatcher</p>
-                <p className="mt-1">For urgent verbal coordination, contact Hospital Dispatch Desk at <strong>+94 11 269 1111</strong>.</p>
+                <p className="mt-1">
+                  For urgent verbal coordination, contact Hospital Dispatch Desk at{" "}
+                  <strong className="text-foreground">+94 11 269 1111</strong>.
+                </p>
               </div>
             </div>
           </div>

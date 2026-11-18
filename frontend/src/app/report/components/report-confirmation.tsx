@@ -8,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { StatusBadge } from "@/components/status-badge";
 import type { EmergencyReport } from "@/types";
 
 interface ReportConfirmationProps {
@@ -51,11 +52,24 @@ export function ReportConfirmation({ report, onReset }: ReportConfirmationProps)
         </CardHeader>
 
         <CardContent className="pt-6 space-y-6">
+          {/* Status Badge Strip */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-border bg-secondary/40 px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="text-xs font-medium text-muted-foreground">Incident Status:</span>
+              <StatusBadge status={report.status} />
+            </div>
+            <span className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-emergency animate-pulse" aria-hidden="true" />
+              Awaiting Ambulance Reservation
+            </span>
+          </div>
+
+          {/* Slots for Details Grid , Notice  and Actions */}
           <div
             id="confirmation-details-slot"
             className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground"
           >
-            Report status and incident summary details will be mounted here.
+            Incident summary details, timeline notice, and actions will be mounted here.
           </div>
         </CardContent>
       </Card>

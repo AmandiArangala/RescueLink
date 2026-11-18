@@ -38,6 +38,8 @@ export default function ReportPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     const result = validateReportForm(formData);
     setErrors(result.errors);
 
@@ -45,7 +47,11 @@ export default function ReportPage() {
       return;
     }
 
-    // Live API submission is integrated in Day 2, Commit 21
+    setIsSubmitting(true);
+    // Temporary simulation for Commit 14 verification (live API is connected in Commit 21)
+    setTimeout(() => {
+      setIsSubmitting(false);
+    }, 1500);
   };
 
   return (

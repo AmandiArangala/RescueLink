@@ -45,10 +45,16 @@ export function SubmitButton({
         )}
       </Button>
 
-      <p className="text-center text-xs text-muted-foreground">
-        Submitting alerts on-duty hospital dispatchers to reserve and assign an available ambulance.
-      </p>
+      {isSubmitting ? (
+        <div className="flex items-center justify-center gap-1.5 text-xs text-emergency animate-pulse">
+          <span className="size-1.5 rounded-full bg-emergency" aria-hidden="true" />
+          Transmitting to emergency dispatch desk... please do not close this window
+        </div>
+      ) : (
+        <p className="text-center text-xs text-muted-foreground">
+          Submitting alerts on-duty hospital dispatchers to reserve and assign an available ambulance.
+        </p>
+      )}
     </div>
   );
 }
-

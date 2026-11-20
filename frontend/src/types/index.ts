@@ -22,3 +22,6 @@ export type EmergencyType = "CARDIAC" | "BREATHING" | "ACCIDENT" | "INJURY" | "S
 export type Reachability = "REACHABLE" | "UNREACHABLE";
 
 export type AnyStatus = ReportStatus | AssignmentStatus | AmbulanceStatus | Reachability;
+
+export * from "./report";
+

@@ -3,14 +3,17 @@ package com.rescuelink.controller;
 import com.rescuelink.dto.CreateReportRequest;
 import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
+import com.rescuelink.entity.ReportStatus;
 import com.rescuelink.service.EmergencyReportService;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -49,5 +52,17 @@ public class EmergencyReportController {
         EmergencyReportResponse response = reportService.createReport(request);
         URI location = URI.create("/api/reports/" + response.id());
         return ResponseEntity.created(location).body(response);
+    }
+
+    /**
+     * List emergency reports, optionally filtered by status (e.g. status=PENDING).
+     * Ordered chronologically descending.
+     * GET /api/reports[?status=PENDING]
+     */
+    @GetMapping
+    public ResponseEntity<List<EmergencyReportResponse>> getReports(
+            @RequestParam(required = false) ReportStatus status
+    ) {
+        return ResponseEntity.ok(reportService.getReports(status));
     }
 }

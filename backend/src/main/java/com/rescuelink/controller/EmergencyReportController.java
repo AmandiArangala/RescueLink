@@ -10,6 +10,7 @@ import java.net.URI;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -64,5 +65,14 @@ public class EmergencyReportController {
             @RequestParam(required = false) ReportStatus status
     ) {
         return ResponseEntity.ok(reportService.getReports(status));
+    }
+
+    /**
+     * View details of a single report by ID.
+     * GET /api/reports/{id}
+     */
+    @GetMapping("/{id}")
+    public ResponseEntity<EmergencyReportResponse> getReportById(@PathVariable Long id) {
+        return ResponseEntity.ok(reportService.getReportById(id));
     }
 }

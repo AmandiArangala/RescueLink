@@ -17,6 +17,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class EmergencyReportServiceImpl implements EmergencyReportService {
 
+    private static final List<String> PREDEFINED_LOCATIONS = List.of(
+            "Main Gate, Galle Road",
+            "Faculty of Engineering Complex",
+            "University Medical Center",
+            "Hostel Village (Block A)",
+            "Sports Grounds Pavilion",
+            "Library Junction, Campus Rd"
+    );
+
     private final EmergencyReportRepository reportRepository;
 
     public EmergencyReportServiceImpl(EmergencyReportRepository reportRepository) {
@@ -25,7 +34,7 @@ public class EmergencyReportServiceImpl implements EmergencyReportService {
 
     @Override
     public FormOptionsResponse getFormOptions() {
-        return null; 
+        return new FormOptionsResponse(List.of(EmergencyType.values()), PREDEFINED_LOCATIONS);
     }
 
     @Override

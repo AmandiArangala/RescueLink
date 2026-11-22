@@ -1,9 +1,15 @@
 package com.rescuelink.controller;
 
+import com.rescuelink.dto.CreateReportRequest;
+import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
 import com.rescuelink.service.EmergencyReportService;
+import jakarta.validation.Valid;
+import java.net.URI;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -29,5 +35,19 @@ public class EmergencyReportController {
     @GetMapping("/form-options")
     public ResponseEntity<FormOptionsResponse> getFormOptions() {
         return ResponseEntity.ok(reportService.getFormOptions());
+    }
+
+    /**
+     * Public emergency report submission.
+     * Returns 201 Created with report details in PENDING status.
+     * POST /api/reports
+     */
+    @PostMapping
+    public ResponseEntity<EmergencyReportResponse> createReport(
+            @Valid @RequestBody CreateReportRequest request
+    ) {
+        EmergencyReportResponse response = reportService.createReport(request);
+        URI location = URI.create("/api/reports/" + response.id());
+        return ResponseEntity.created(location).body(response);
     }
 }

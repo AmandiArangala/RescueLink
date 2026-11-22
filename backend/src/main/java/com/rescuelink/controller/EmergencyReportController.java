@@ -75,4 +75,13 @@ public class EmergencyReportController {
     public ResponseEntity<EmergencyReportResponse> getReportById(@PathVariable Long id) {
         return ResponseEntity.ok(reportService.getReportById(id));
     }
+
+    /**
+     * Cancel a PENDING emergency report.
+     * POST /api/reports/{id}/cancel
+     */
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<EmergencyReportResponse> cancelReport(@PathVariable Long id) {
+        return ResponseEntity.ok(reportService.cancelReport(id));
+    }
 }

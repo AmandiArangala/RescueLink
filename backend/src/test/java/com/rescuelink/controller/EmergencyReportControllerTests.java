@@ -17,6 +17,7 @@ import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
 import com.rescuelink.entity.EmergencyType;
 import com.rescuelink.entity.ReportStatus;
+import com.rescuelink.exception.ResourceNotFoundException;
 import com.rescuelink.service.EmergencyReportService;
 import java.time.Instant;
 import java.util.List;
@@ -185,5 +186,70 @@ class EmergencyReportControllerTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.details").isArray());
+    }
+
+    @Test
+    void getReports_unfiltered_shouldReturnAllReports() throws Exception {
+        when(reportService.getReports(null)).thenReturn(List.of(sampleResponse));
+
+        mockMvc.perform(get("/reports"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[0].emergencyType").value("ACCIDENT"))
+                .andExpect(jsonPath("$[0].status").value("PENDING"));
+
+        verify(reportService).getReports(null);
+    }
+
+    @Test
+    void getReports_filteredByStatus_shouldPassStatusToService() throws Exception {
+        when(reportService.getReports(ReportStatus.PENDING)).thenReturn(List.of(sampleResponse));
+
+        mockMvc.perform(get("/reports").param("status", "PENDING"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].status").value("PENDING"));
+
+        verify(reportService).getReports(ReportStatus.PENDING);
+    }
+
+    @Test
+    void getReports_emptyResult_shouldReturnEmptyArray() throws Exception {
+        when(reportService.getReports(ReportStatus.RESOLVED)).thenReturn(List.of());
+
+        mockMvc.perform(get("/reports").param("status", "RESOLVED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+
+        verify(reportService).getReports(ReportStatus.RESOLVED);
+    }
+
+    @Test
+    void getReportById_existingId_shouldReturnReport() throws Exception {
+        when(reportService.getReportById(1L)).thenReturn(sampleResponse);
+
+        mockMvc.perform(get("/reports/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.emergencyType").value("ACCIDENT"))
+                .andExpect(jsonPath("$.locationText").value("Main Gate, Galle Road"))
+                .andExpect(jsonPath("$.reporterPhone").value("+94771234567"))
+                .andExpect(jsonPath("$.status").value("PENDING"));
+
+        verify(reportService).getReportById(1L);
+    }
+
+    @Test
+    void getReportById_notFound_shouldReturn404NotFound() throws Exception {
+        when(reportService.getReportById(99L))
+                .thenThrow(new ResourceNotFoundException("Emergency report not found with id: 99"));
+
+        mockMvc.perform(get("/reports/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("Emergency report not found with id: 99"));
+
+        verify(reportService).getReportById(99L);
     }
 }

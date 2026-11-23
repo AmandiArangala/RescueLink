@@ -77,6 +77,15 @@ public class EmergencyReportController {
     }
 
     /**
+     * Resolve an IN_PROGRESS emergency report after its assignment is completed.
+     * POST /api/reports/{id}/resolve
+     */
+    @PostMapping("/{id}/resolve")
+    public ResponseEntity<EmergencyReportResponse> resolveReport(@PathVariable Long id) {
+        return ResponseEntity.ok(reportService.resolveReport(id));
+    }
+
+    /**
      * Cancel a PENDING emergency report.
      * POST /api/reports/{id}/cancel
      */

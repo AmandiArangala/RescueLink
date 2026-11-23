@@ -1,0 +1,189 @@
+package com.rescuelink.controller;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rescuelink.dto.CreateReportRequest;
+import com.rescuelink.dto.EmergencyReportResponse;
+import com.rescuelink.dto.FormOptionsResponse;
+import com.rescuelink.entity.EmergencyType;
+import com.rescuelink.entity.ReportStatus;
+import com.rescuelink.service.EmergencyReportService;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+/**
+ * Unit and slice tests for EmergencyReportController using MockMvc and Mockito.
+ * Tests form options retrieval and POST /reports validation rules matching docs/api-contract.md.
+ */
+@ExtendWith(MockitoExtension.class)
+class EmergencyReportControllerTests {
+
+    private MockMvc mockMvc;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Mock
+    private EmergencyReportService reportService;
+
+    @InjectMocks
+    private EmergencyReportController reportController;
+
+    private EmergencyReportResponse sampleResponse;
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.standaloneSetup(reportController)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+
+        sampleResponse = new EmergencyReportResponse(
+                1L,
+                EmergencyType.ACCIDENT,
+                "Main Gate, Galle Road",
+                "Two cars collided",
+                "+94771234567",
+                ReportStatus.PENDING,
+                Instant.now(),
+                Instant.now()
+        );
+    }
+
+    @Test
+    void getFormOptions_shouldReturnOkWithFormOptions() throws Exception {
+        FormOptionsResponse optionsResponse = new FormOptionsResponse(
+                List.of(EmergencyType.values()),
+                List.of("Main Gate, Galle Road", "University Medical Center")
+        );
+        when(reportService.getFormOptions()).thenReturn(optionsResponse);
+
+        mockMvc.perform(get("/reports/form-options"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emergencyTypes").isArray())
+                .andExpect(jsonPath("$.emergencyTypes", hasSize(EmergencyType.values().length)))
+                .andExpect(jsonPath("$.predefinedLocations", hasSize(2)))
+                .andExpect(jsonPath("$.predefinedLocations[0]").value("Main Gate, Galle Road"));
+
+        verify(reportService).getFormOptions();
+    }
+
+    @Test
+    void createReport_validPayload_shouldReturnCreatedAndLocationHeader() throws Exception {
+        CreateReportRequest request = new CreateReportRequest(
+                EmergencyType.ACCIDENT,
+                "Main Gate, Galle Road",
+                "Two cars collided",
+                "+94771234567"
+        );
+        when(reportService.createReport(any(CreateReportRequest.class))).thenReturn(sampleResponse);
+
+        mockMvc.perform(post("/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/reports/1"))
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.emergencyType").value("ACCIDENT"))
+                .andExpect(jsonPath("$.locationText").value("Main Gate, Galle Road"))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.reporterPhone").value("+94771234567"));
+
+        verify(reportService).createReport(any(CreateReportRequest.class));
+    }
+
+    @Test
+    void createReport_missingEmergencyType_shouldReturnBadRequestValidationFailed() throws Exception {
+        String invalidJson = """
+                {
+                    "emergencyType": null,
+                    "locationText": "Main Gate, Galle Road",
+                    "description": "Two cars collided",
+                    "reporterPhone": "+94771234567"
+                }
+                """;
+
+        mockMvc.perform(post("/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details").isArray())
+                .andExpect(jsonPath("$.details[0]", containsString("Emergency type is required")));
+    }
+
+    @Test
+    void createReport_blankLocationText_shouldReturnBadRequestValidationFailed() throws Exception {
+        String invalidJson = """
+                {
+                    "emergencyType": "ACCIDENT",
+                    "locationText": "   ",
+                    "description": "Two cars collided",
+                    "reporterPhone": "+94771234567"
+                }
+                """;
+
+        mockMvc.perform(post("/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details").isArray());
+    }
+
+    @Test
+    void createReport_invalidPhoneFormat_shouldReturnBadRequestValidationFailed() throws Exception {
+        String invalidJson = """
+                {
+                    "emergencyType": "ACCIDENT",
+                    "locationText": "Main Gate, Galle Road",
+                    "description": "Two cars collided",
+                    "reporterPhone": "invalid-phone"
+                }
+                """;
+
+        mockMvc.perform(post("/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details").isArray())
+                .andExpect(jsonPath("$.details[0]", containsString("Invalid phone number format")));
+    }
+
+    @Test
+    void createReport_blankPhone_shouldReturnBadRequestValidationFailed() throws Exception {
+        String invalidJson = """
+                {
+                    "emergencyType": "ACCIDENT",
+                    "locationText": "Main Gate, Galle Road",
+                    "description": "Two cars collided",
+                    "reporterPhone": ""
+                }
+                """;
+
+        mockMvc.perform(post("/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details").isArray());
+    }
+}

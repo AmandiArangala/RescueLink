@@ -252,4 +252,100 @@ class EmergencyReportControllerTests {
 
         verify(reportService).getReportById(99L);
     }
+
+    @Test
+    void resolveReport_inProgress_shouldReturnOkAndResolvedStatus() throws Exception {
+        EmergencyReportResponse resolvedResponse = new EmergencyReportResponse(
+                1L,
+                EmergencyType.ACCIDENT,
+                "Main Gate, Galle Road",
+                "Two cars collided",
+                "+94771234567",
+                ReportStatus.RESOLVED,
+                Instant.now(),
+                Instant.now()
+        );
+        when(reportService.resolveReport(1L)).thenReturn(resolvedResponse);
+
+        mockMvc.perform(post("/reports/1/resolve"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.status").value("RESOLVED"));
+
+        verify(reportService).resolveReport(1L);
+    }
+
+    @Test
+    void resolveReport_notInProgress_shouldReturn409ConflictInvalidState() throws Exception {
+        when(reportService.resolveReport(1L)).thenThrow(
+                new IllegalStateException("Only reports in IN_PROGRESS status can be resolved. Current status: PENDING")
+        );
+
+        mockMvc.perform(post("/reports/1/resolve"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("INVALID_STATE"))
+                .andExpect(jsonPath("$.message", containsString("Only reports in IN_PROGRESS status can be resolved")));
+
+        verify(reportService).resolveReport(1L);
+    }
+
+    @Test
+    void resolveReport_notFound_shouldReturn404NotFound() throws Exception {
+        when(reportService.resolveReport(99L))
+                .thenThrow(new ResourceNotFoundException("Emergency report not found with id: 99"));
+
+        mockMvc.perform(post("/reports/99/resolve"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("NOT_FOUND"));
+
+        verify(reportService).resolveReport(99L);
+    }
+
+    @Test
+    void cancelReport_pending_shouldReturnOkAndCancelledStatus() throws Exception {
+        EmergencyReportResponse cancelledResponse = new EmergencyReportResponse(
+                1L,
+                EmergencyType.ACCIDENT,
+                "Main Gate, Galle Road",
+                "Two cars collided",
+                "+94771234567",
+                ReportStatus.CANCELLED,
+                Instant.now(),
+                Instant.now()
+        );
+        when(reportService.cancelReport(1L)).thenReturn(cancelledResponse);
+
+        mockMvc.perform(post("/reports/1/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        verify(reportService).cancelReport(1L);
+    }
+
+    @Test
+    void cancelReport_notPending_shouldReturn409ConflictInvalidState() throws Exception {
+        when(reportService.cancelReport(1L)).thenThrow(
+                new IllegalStateException("Only PENDING emergency reports can be cancelled. Current status: ASSIGNED")
+        );
+
+        mockMvc.perform(post("/reports/1/cancel"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("INVALID_STATE"))
+                .andExpect(jsonPath("$.message", containsString("Only PENDING emergency reports can be cancelled")));
+
+        verify(reportService).cancelReport(1L);
+    }
+
+    @Test
+    void cancelReport_notFound_shouldReturn404NotFound() throws Exception {
+        when(reportService.cancelReport(99L))
+                .thenThrow(new ResourceNotFoundException("Emergency report not found with id: 99"));
+
+        mockMvc.perform(post("/reports/99/cancel"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("NOT_FOUND"));
+
+        verify(reportService).cancelReport(99L);
+    }
 }

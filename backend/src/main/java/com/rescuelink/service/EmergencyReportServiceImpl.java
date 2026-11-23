@@ -4,15 +4,20 @@ import com.rescuelink.dto.CreateReportRequest;
 import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
 import com.rescuelink.entity.EmergencyReport;
+import com.rescuelink.entity.EmergencyType;
 import com.rescuelink.entity.ReportStatus;
+import com.rescuelink.event.ReportCreatedEvent;
+import com.rescuelink.event.ReportUpdatedEvent;
 import com.rescuelink.exception.ResourceNotFoundException;
 import com.rescuelink.repository.EmergencyReportRepository;
 import java.util.List;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Implementation of EmergencyReportService handling report creation and lifecycle transitions.
+ * Publishes Spring application events for Member 5's SSE hub.
  */
 @Service
 public class EmergencyReportServiceImpl implements EmergencyReportService {
@@ -27,9 +32,14 @@ public class EmergencyReportServiceImpl implements EmergencyReportService {
     );
 
     private final EmergencyReportRepository reportRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public EmergencyReportServiceImpl(EmergencyReportRepository reportRepository) {
+    public EmergencyReportServiceImpl(
+            EmergencyReportRepository reportRepository,
+            ApplicationEventPublisher eventPublisher
+    ) {
         this.reportRepository = reportRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -49,7 +59,9 @@ public class EmergencyReportServiceImpl implements EmergencyReportService {
         report.setStatus(ReportStatus.PENDING);
 
         EmergencyReport saved = reportRepository.save(report);
-        return EmergencyReportResponse.fromEntity(saved);
+        EmergencyReportResponse response = EmergencyReportResponse.fromEntity(saved);
+        eventPublisher.publishEvent(new ReportCreatedEvent(response));
+        return response;
     }
 
     @Override
@@ -87,7 +99,9 @@ public class EmergencyReportServiceImpl implements EmergencyReportService {
 
         report.setStatus(ReportStatus.RESOLVED);
         EmergencyReport updated = reportRepository.save(report);
-        return EmergencyReportResponse.fromEntity(updated);
+        EmergencyReportResponse response = EmergencyReportResponse.fromEntity(updated);
+        eventPublisher.publishEvent(new ReportUpdatedEvent(response));
+        return response;
     }
 
     @Override
@@ -104,6 +118,8 @@ public class EmergencyReportServiceImpl implements EmergencyReportService {
 
         report.setStatus(ReportStatus.CANCELLED);
         EmergencyReport updated = reportRepository.save(report);
-        return EmergencyReportResponse.fromEntity(updated);
+        EmergencyReportResponse response = EmergencyReportResponse.fromEntity(updated);
+        eventPublisher.publishEvent(new ReportUpdatedEvent(response));
+        return response;
     }
 }

@@ -14,6 +14,8 @@ import com.rescuelink.dto.FormOptionsResponse;
 import com.rescuelink.entity.EmergencyReport;
 import com.rescuelink.entity.EmergencyType;
 import com.rescuelink.entity.ReportStatus;
+import com.rescuelink.event.ReportCreatedEvent;
+import com.rescuelink.event.ReportUpdatedEvent;
 import com.rescuelink.exception.ResourceNotFoundException;
 import com.rescuelink.repository.EmergencyReportRepository;
 import java.time.Instant;
@@ -25,12 +27,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class EmergencyReportServiceTest {
 
     @Mock
     private EmergencyReportRepository reportRepository;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private EmergencyReportServiceImpl reportService;
@@ -72,6 +78,7 @@ class EmergencyReportServiceTest {
         assertEquals(EmergencyType.ACCIDENT, response.emergencyType());
         assertEquals(ReportStatus.PENDING, response.status());
         verify(reportRepository).save(any(EmergencyReport.class));
+        verify(eventPublisher).publishEvent(any(ReportCreatedEvent.class));
     }
 
     @Test
@@ -124,6 +131,7 @@ class EmergencyReportServiceTest {
 
         assertEquals(ReportStatus.RESOLVED, response.status());
         verify(reportRepository).save(sampleReport);
+        verify(eventPublisher).publishEvent(any(ReportUpdatedEvent.class));
     }
 
     @Test
@@ -144,6 +152,7 @@ class EmergencyReportServiceTest {
 
         assertEquals(ReportStatus.CANCELLED, response.status());
         verify(reportRepository).save(sampleReport);
+        verify(eventPublisher).publishEvent(any(ReportUpdatedEvent.class));
     }
 
     @Test

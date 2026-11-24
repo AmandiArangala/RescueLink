@@ -31,6 +31,7 @@ public class NioTcpServer {
 
     private final TcpServerProperties properties;
     private final AmbulanceConnectionRegistry connectionRegistry;
+    private final TcpMessageDispatcher messageDispatcher;
 
     private ServerSocketChannel serverChannel;
     private Selector selector;
@@ -39,10 +40,22 @@ public class NioTcpServer {
 
     public NioTcpServer(
             TcpServerProperties properties,
-            AmbulanceConnectionRegistry connectionRegistry
+            AmbulanceConnectionRegistry connectionRegistry,
+            TcpMessageDispatcher messageDispatcher
     ) {
         this.properties = properties;
         this.connectionRegistry = connectionRegistry;
+        this.messageDispatcher = messageDispatcher;
+    }
+
+    public NioTcpServer(
+            TcpServerProperties properties,
+            AmbulanceConnectionRegistry connectionRegistry
+    ) {
+        this(properties, connectionRegistry, new TcpMessageDispatcher(
+                new com.fasterxml.jackson.databind.ObjectMapper(),
+                connectionRegistry
+        ));
     }
 
     /**
@@ -188,11 +201,10 @@ public class NioTcpServer {
 
     /**
      * Dispatches a decoded framed JSON message.
-     * Delegated to TcpMessageDispatcher in Commit 55.
+     * Delegated to TcpMessageDispatcher.
      */
     protected void dispatchMessage(SocketChannel channel, ConnectionAttachment attachment, String message) {
-        log.debug("Decoded framed message from [{}]: {}",
-                attachment.getAmbulanceId() != null ? attachment.getAmbulanceId() : "unregistered", message);
+        messageDispatcher.dispatch(channel, attachment, message);
     }
 
     /**

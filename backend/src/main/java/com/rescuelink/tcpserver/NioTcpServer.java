@@ -9,6 +9,7 @@ import java.nio.channels.ClosedSelectorException;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
 import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -127,10 +128,29 @@ public class NioTcpServer {
 
     /**
      * Handler for SelectionKey.OP_ACCEPT (new client connection).
-     * Detailed non-blocking channel setup implemented in Commit 53.
+     * Accepts incoming non-blocking SocketChannels, attaches a new ConnectionAttachment,
+     * and registers the channel with the Selector for OP_READ.
      */
     protected void handleAccept(SelectionKey key) {
-        log.debug("OP_ACCEPT event triggered on key: {}", key);
+        ServerSocketChannel ssc = (ServerSocketChannel) key.channel();
+        try {
+            SocketChannel clientChannel;
+            while ((clientChannel = ssc.accept()) != null) {
+                clientChannel.configureBlocking(false);
+                clientChannel.socket().setTcpNoDelay(true);
+                clientChannel.socket().setKeepAlive(true);
+
+                ConnectionAttachment attachment = new ConnectionAttachment(
+                        properties.getBufferSize(),
+                        properties.getMaxFrameSize()
+                );
+
+                clientChannel.register(selector, SelectionKey.OP_READ, attachment);
+                log.info("Accepted TCP connection from simulator client: {}", clientChannel.getRemoteAddress());
+            }
+        } catch (IOException e) {
+            log.error("Failed to accept incoming TCP connection: {}", e.getMessage(), e);
+        }
     }
 
     /**

@@ -1,11 +1,15 @@
 package com.rescuelink.tcpserver;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.rescuelink.config.TcpServerProperties;
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.channels.SelectionKey;
+import java.nio.channels.SocketChannel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,5 +68,32 @@ class NioTcpServerScaffoldTests {
         server.start();
 
         assertFalse(server.isRunning());
+    }
+
+    @Test
+    void acceptConnection_shouldConfigureNonBlockingAndAttachConnectionAttachment() throws Exception {
+        server.start();
+
+        int port = server.getPort();
+        try (SocketChannel clientChannel = SocketChannel.open()) {
+            clientChannel.connect(new InetSocketAddress("127.0.0.1", port));
+            assertTrue(clientChannel.isConnected());
+
+            // Give the selector event loop a brief moment to process OP_ACCEPT
+            Thread.sleep(100);
+
+            // Verify a key was registered with OP_READ and ConnectionAttachment
+            boolean foundClientKey = false;
+            for (SelectionKey key : server.getSelector().keys()) {
+                if (key.channel() instanceof SocketChannel && key.isValid()) {
+                    assertEquals(SelectionKey.OP_READ, key.interestOps());
+                    assertNotNull(key.attachment());
+                    assertTrue(key.attachment() instanceof ConnectionAttachment);
+                    foundClientKey = true;
+                }
+            }
+
+            assertTrue(foundClientKey, "Selector should contain registered client SocketChannel with ConnectionAttachment");
+        }
     }
 }

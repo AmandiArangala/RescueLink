@@ -2,16 +2,23 @@ package com.rescuelink.tcpserver;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rescuelink.event.AmbulanceRegisteredEvent;
 import java.nio.channels.SocketChannel;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 /**
  * Unit tests for TcpMessageDispatcher routing by "type" property.
@@ -25,6 +32,12 @@ class TcpMessageDispatcherTests {
 
     @Mock
     private SocketChannel channel;
+
+    @Mock
+    private SocketChannel channel2;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private ConnectionAttachment attachment;
 
@@ -123,5 +136,32 @@ class TcpMessageDispatcherTests {
         assertEquals(0, dispatcher.helloCount.get());
         assertEquals(0, dispatcher.deliveredCount.get());
         assertEquals(0, dispatcher.confirmCount.get());
+    }
+
+    @Test
+    void realDispatcher_handleHello_shouldRegisterAmbulanceAndPublishEvent() {
+        when(channel.isOpen()).thenReturn(true);
+        TcpMessageDispatcher realDispatcher = new TcpMessageDispatcher(objectMapper, registry, eventPublisher);
+
+        String json = "{\"type\":\"HELLO\",\"ambulanceId\":\"AMB-01\"}";
+        realDispatcher.dispatch(channel, attachment, json);
+
+        assertEquals("AMB-01", attachment.getAmbulanceId());
+        assertTrue(registry.isConnected("AMB-01"));
+        assertEquals(Optional.of(channel), registry.getChannel("AMB-01"));
+        verify(eventPublisher).publishEvent(new AmbulanceRegisteredEvent("AMB-01"));
+    }
+
+    @Test
+    void realDispatcher_handleHello_missingOrBlankAmbulanceId_shouldNotRegister() {
+        TcpMessageDispatcher realDispatcher = new TcpMessageDispatcher(objectMapper, registry, eventPublisher);
+
+        realDispatcher.dispatch(channel, attachment, "{\"type\":\"HELLO\"}");
+        assertNull(attachment.getAmbulanceId());
+        assertEquals(0, registry.getActiveConnectionCount());
+
+        realDispatcher.dispatch(channel, attachment, "{\"type\":\"HELLO\",\"ambulanceId\":\"   \"}");
+        assertNull(attachment.getAmbulanceId());
+        assertEquals(0, registry.getActiveConnectionCount());
     }
 }

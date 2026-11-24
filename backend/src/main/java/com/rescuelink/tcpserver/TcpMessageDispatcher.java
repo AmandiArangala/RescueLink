@@ -2,9 +2,11 @@ package com.rescuelink.tcpserver;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rescuelink.event.AmbulanceRegisteredEvent;
 import java.nio.channels.SocketChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -19,13 +21,23 @@ public class TcpMessageDispatcher {
 
     private final ObjectMapper objectMapper;
     private final AmbulanceConnectionRegistry connectionRegistry;
+    private final ApplicationEventPublisher eventPublisher;
+
+    public TcpMessageDispatcher(
+            ObjectMapper objectMapper,
+            AmbulanceConnectionRegistry connectionRegistry,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        this.objectMapper = objectMapper;
+        this.connectionRegistry = connectionRegistry;
+        this.eventPublisher = eventPublisher;
+    }
 
     public TcpMessageDispatcher(
             ObjectMapper objectMapper,
             AmbulanceConnectionRegistry connectionRegistry
     ) {
-        this.objectMapper = objectMapper;
-        this.connectionRegistry = connectionRegistry;
+        this(objectMapper, connectionRegistry, null);
     }
 
     /**
@@ -62,10 +74,30 @@ public class TcpMessageDispatcher {
     }
 
     /**
-     * Handles ambulance vehicle HELLO handshake. 
+     * Handles ambulance vehicle HELLO handshake.
+     * Extracts ambulanceId, updates attachment, and registers the channel in the registry.
      */
     protected void handleHello(SocketChannel channel, ConnectionAttachment attachment, JsonNode rootNode) {
-        log.debug("Dispatching HELLO message: {}", rootNode);
+        if (!rootNode.hasNonNull("ambulanceId")) {
+            log.warn("HELLO message missing required 'ambulanceId' property: {}", rootNode);
+            return;
+        }
+
+        String ambulanceId = rootNode.get("ambulanceId").asText().trim();
+        if (ambulanceId.isEmpty()) {
+            log.warn("HELLO message has empty 'ambulanceId' property: {}", rootNode);
+            return;
+        }
+
+        attachment.setAmbulanceId(ambulanceId);
+        attachment.updateActivity();
+        connectionRegistry.register(ambulanceId, channel);
+
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new AmbulanceRegisteredEvent(ambulanceId));
+        }
+
+        log.info("Successfully registered ambulance [{}] on TCP control channel", ambulanceId);
     }
 
     /**

@@ -1,0 +1,208 @@
+package com.rescuelink.tcpserver;
+
+import com.rescuelink.config.TcpServerProperties;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.channels.ClosedSelectorException;
+import java.nio.channels.SelectionKey;
+import java.nio.channels.Selector;
+import java.nio.channels.ServerSocketChannel;
+import java.util.Iterator;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/**
+ * High-performance, non-blocking Java NIO TCP Server running on port 9001.
+ * Uses a single ServerSocketChannel and Selector event loop to handle concurrent
+ * simulator socket connections, frame decoding, and bidirectional dispatching.
+ * Matches docs/api-contract.md (Section 7: Simulator networking).
+ */
+@Component
+public class NioTcpServer {
+
+    private static final Logger log = LoggerFactory.getLogger(NioTcpServer.class);
+
+    private final TcpServerProperties properties;
+    private final AmbulanceConnectionRegistry connectionRegistry;
+
+    private ServerSocketChannel serverChannel;
+    private Selector selector;
+    private Thread eventLoopThread;
+    private final AtomicBoolean running = new AtomicBoolean(false);
+
+    public NioTcpServer(
+            TcpServerProperties properties,
+            AmbulanceConnectionRegistry connectionRegistry
+    ) {
+        this.properties = properties;
+        this.connectionRegistry = connectionRegistry;
+    }
+
+    /**
+     * Initializes the non-blocking ServerSocketChannel and Selector, binds to the configured port,
+     * and launches the event loop in a background daemon thread.
+     */
+    @PostConstruct
+    public synchronized void start() throws IOException {
+        if (!properties.isEnabled()) {
+            log.info("NIO TCP Server is disabled via rescuelink.tcp.enabled configuration.");
+            return;
+        }
+
+        if (running.get()) {
+            log.warn("NIO TCP Server is already running.");
+            return;
+        }
+
+        try {
+            selector = Selector.open();
+            serverChannel = ServerSocketChannel.open();
+            serverChannel.configureBlocking(false);
+
+            InetSocketAddress bindAddress = new InetSocketAddress(properties.getHost(), properties.getPort());
+            serverChannel.bind(bindAddress);
+            serverChannel.register(selector, SelectionKey.OP_ACCEPT);
+
+            running.set(true);
+            int boundPort = serverChannel.socket().getLocalPort();
+
+            eventLoopThread = new Thread(this::runEventLoop, "nio-tcp-server");
+            eventLoopThread.setDaemon(true);
+            eventLoopThread.start();
+
+            log.info("Java NIO TCP Server successfully bound to {}:{} and listening for connections",
+                    properties.getHost(), boundPort);
+        } catch (IOException e) {
+            log.error("Failed to start Java NIO TCP Server on {}:{}: {}",
+                    properties.getHost(), properties.getPort(), e.getMessage());
+            stop();
+            throw e;
+        }
+    }
+
+    /**
+     * Main event loop executing non-blocking Selector.select() to dispatch I/O readiness events.
+     */
+    private void runEventLoop() {
+        while (running.get() && selector != null && selector.isOpen()) {
+            try {
+                int readyChannels = selector.select(500);
+                if (readyChannels == 0) {
+                    continue;
+                }
+
+                Set<SelectionKey> selectedKeys = selector.selectedKeys();
+                Iterator<SelectionKey> keyIterator = selectedKeys.iterator();
+
+                while (keyIterator.hasNext()) {
+                    SelectionKey key = keyIterator.next();
+                    keyIterator.remove();
+
+                    if (!key.isValid()) {
+                        continue;
+                    }
+
+                    if (key.isAcceptable()) {
+                        handleAccept(key);
+                    } else if (key.isReadable()) {
+                        handleRead(key);
+                    }
+                }
+            } catch (ClosedSelectorException e) {
+                log.debug("Selector closed, shutting down NIO TCP event loop");
+                break;
+            } catch (Exception e) {
+                if (running.get()) {
+                    log.error("Unexpected error in NIO TCP event loop: {}", e.getMessage(), e);
+                }
+            }
+        }
+        log.info("NIO TCP Server event loop terminated.");
+    }
+
+    /**
+     * Handler for SelectionKey.OP_ACCEPT (new client connection).
+     * Detailed non-blocking channel setup implemented in Commit 53.
+     */
+    protected void handleAccept(SelectionKey key) {
+        log.debug("OP_ACCEPT event triggered on key: {}", key);
+    }
+
+    /**
+     * Handler for SelectionKey.OP_READ (inbound framed data ready).
+     * Detailed frame decoding and dispatching implemented in Commit 54.
+     */
+    protected void handleRead(SelectionKey key) {
+        log.debug("OP_READ event triggered on key: {}", key);
+    }
+
+    /**
+     * Gracefully stops the NIO TCP Server, closing channels, selector, and active client connections.
+     */
+    @PreDestroy
+    public synchronized void stop() {
+        if (!running.compareAndSet(true, false)) {
+            return;
+        }
+
+        log.info("Stopping Java NIO TCP Server...");
+
+        if (selector != null) {
+            selector.wakeup();
+        }
+
+        if (eventLoopThread != null && eventLoopThread.isAlive()) {
+            try {
+                eventLoopThread.join(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        try {
+            if (serverChannel != null && serverChannel.isOpen()) {
+                serverChannel.close();
+            }
+        } catch (IOException e) {
+            log.warn("Error closing ServerSocketChannel: {}", e.getMessage());
+        }
+
+        try {
+            if (selector != null && selector.isOpen()) {
+                selector.close();
+            }
+        } catch (IOException e) {
+            log.warn("Error closing Selector: {}", e.getMessage());
+        }
+
+        if (connectionRegistry != null) {
+            connectionRegistry.closeAll();
+        }
+
+        log.info("Java NIO TCP Server stopped.");
+    }
+
+    public boolean isRunning() {
+        return running.get();
+    }
+
+    public int getPort() {
+        if (serverChannel != null && serverChannel.isOpen()) {
+            return serverChannel.socket().getLocalPort();
+        }
+        return properties.getPort();
+    }
+
+    public ServerSocketChannel getServerChannel() {
+        return serverChannel;
+    }
+
+    public Selector getSelector() {
+        return selector;
+    }
+}

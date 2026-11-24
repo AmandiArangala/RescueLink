@@ -2,7 +2,9 @@ package com.rescuelink.tcpserver;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rescuelink.event.ActionConfirmedEvent;
 import com.rescuelink.event.AmbulanceRegisteredEvent;
+import com.rescuelink.event.AssignmentDeliveredEvent;
 import java.nio.channels.SocketChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -101,16 +103,60 @@ public class TcpMessageDispatcher {
     }
 
     /**
-     * Handles TLS assignment delivery ACK. 
+     * Handles TLS assignment delivery ACK from ambulance simulator.
+     * Expects: {"type":"DELIVERED", "assignmentId":12, "ambulanceId":"AMB-01"}
+     */
     protected void handleDelivered(SocketChannel channel, ConnectionAttachment attachment, JsonNode rootNode) {
-        log.debug("Dispatching DELIVERED message: {}", rootNode);
+        if (!rootNode.hasNonNull("assignmentId")) {
+            log.warn("DELIVERED message missing required 'assignmentId': {}", rootNode);
+            return;
+        }
+
+        long assignmentId = rootNode.get("assignmentId").asLong();
+        String ambulanceId = rootNode.hasNonNull("ambulanceId")
+                ? rootNode.get("ambulanceId").asText().trim()
+                : attachment.getAmbulanceId();
+
+        attachment.updateActivity();
+
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new AssignmentDeliveredEvent(assignmentId, ambulanceId));
+        }
+
+        log.info("Processed DELIVERED ACK for assignment [{}] (ambulance: {})", assignmentId, ambulanceId);
     }
 
     /**
-     * Handles operator action confirmation ACK. 
+     * Handles operator action confirmation ACK from ambulance simulator.
+     * Expects: {"type":"CONFIRM", "actionId":"...", "status":"ACCEPTED", ...}
      */
     protected void handleConfirm(SocketChannel channel, ConnectionAttachment attachment, JsonNode rootNode) {
-        log.debug("Dispatching CONFIRM message: {}", rootNode);
+        String actionId = rootNode.hasNonNull("actionId")
+                ? rootNode.get("actionId").asText().trim()
+                : null;
+        String status = rootNode.hasNonNull("status")
+                ? rootNode.get("status").asText().trim()
+                : null;
+
+        if (actionId == null && status == null) {
+            log.warn("CONFIRM message missing both 'actionId' and 'status': {}", rootNode);
+            return;
+        }
+
+        Long assignmentId = rootNode.hasNonNull("assignmentId")
+                ? rootNode.get("assignmentId").asLong()
+                : null;
+        String ambulanceId = rootNode.hasNonNull("ambulanceId")
+                ? rootNode.get("ambulanceId").asText().trim()
+                : attachment.getAmbulanceId();
+
+        attachment.updateActivity();
+
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new ActionConfirmedEvent(actionId, status, assignmentId, ambulanceId));
+        }
+
+        log.info("Processed CONFIRM ACK for action [{}] with status [{}] (ambulance: {})", actionId, status, ambulanceId);
     }
 
     public ObjectMapper getObjectMapper() {

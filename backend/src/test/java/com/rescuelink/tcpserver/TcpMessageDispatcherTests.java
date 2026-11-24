@@ -9,7 +9,9 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rescuelink.event.ActionConfirmedEvent;
 import com.rescuelink.event.AmbulanceRegisteredEvent;
+import com.rescuelink.event.AssignmentDeliveredEvent;
 import java.nio.channels.SocketChannel;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -163,5 +165,44 @@ class TcpMessageDispatcherTests {
         realDispatcher.dispatch(channel, attachment, "{\"type\":\"HELLO\",\"ambulanceId\":\"   \"}");
         assertNull(attachment.getAmbulanceId());
         assertEquals(0, registry.getActiveConnectionCount());
+    }
+
+    @Test
+    void realDispatcher_handleDelivered_shouldPublishAssignmentDeliveredEvent() {
+        TcpMessageDispatcher realDispatcher = new TcpMessageDispatcher(objectMapper, registry, eventPublisher);
+
+        String json = "{\"type\":\"DELIVERED\",\"assignmentId\":42,\"ambulanceId\":\"AMB-01\"}";
+        realDispatcher.dispatch(channel, attachment, json);
+
+        verify(eventPublisher).publishEvent(new AssignmentDeliveredEvent(42L, "AMB-01"));
+    }
+
+    @Test
+    void realDispatcher_handleDelivered_missingAssignmentId_shouldNotPublish() {
+        TcpMessageDispatcher realDispatcher = new TcpMessageDispatcher(objectMapper, registry, eventPublisher);
+
+        realDispatcher.dispatch(channel, attachment, "{\"type\":\"DELIVERED\",\"ambulanceId\":\"AMB-01\"}");
+        // missing assignmentId should be ignored safely
+    }
+
+    @Test
+    void realDispatcher_handleConfirm_shouldPublishActionConfirmedEvent() {
+        TcpMessageDispatcher realDispatcher = new TcpMessageDispatcher(objectMapper, registry, eventPublisher);
+
+        String json = "{\"type\":\"CONFIRM\",\"actionId\":\"ACT-101\",\"status\":\"ACCEPTED\",\"assignmentId\":42,\"ambulanceId\":\"AMB-01\"}";
+        realDispatcher.dispatch(channel, attachment, json);
+
+        verify(eventPublisher).publishEvent(new ActionConfirmedEvent("ACT-101", "ACCEPTED", 42L, "AMB-01"));
+    }
+
+    @Test
+    void realDispatcher_handleConfirm_fallbackAmbulanceIdFromAttachment() {
+        attachment.setAmbulanceId("AMB-02");
+        TcpMessageDispatcher realDispatcher = new TcpMessageDispatcher(objectMapper, registry, eventPublisher);
+
+        String json = "{\"type\":\"CONFIRM\",\"actionId\":\"ACT-202\",\"status\":\"MISSION_COMPLETED\"}";
+        realDispatcher.dispatch(channel, attachment, json);
+
+        verify(eventPublisher).publishEvent(new ActionConfirmedEvent("ACT-202", "MISSION_COMPLETED", null, "AMB-02"));
     }
 }

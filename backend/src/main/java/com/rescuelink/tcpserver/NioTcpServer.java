@@ -5,6 +5,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
 import java.nio.channels.ClosedSelectorException;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
@@ -12,6 +13,7 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -227,6 +229,62 @@ public class NioTcpServer {
             }
         } catch (IOException ignore) {
         }
+    }
+
+    /**
+     * Sends a framed JSON message to a target SocketChannel using 4-byte big-endian framing.
+     * Thread-safe across concurrent sender threads.
+     *
+     * @param channel the destination SocketChannel
+     * @param jsonPayload the UTF-8 JSON message string
+     * @throws IOException if channel is closed or a network write error occurs
+     */
+    public void sendFramedMessage(SocketChannel channel, String jsonPayload) throws IOException {
+        if (channel == null || !channel.isOpen()) {
+            throw new IOException("Cannot send message on a null or closed SocketChannel");
+        }
+        if (jsonPayload == null) {
+            throw new IllegalArgumentException("Payload must not be null");
+        }
+
+        ByteBuffer frameBuffer = ConnectionAttachment.encodeFrame(jsonPayload);
+
+        synchronized (channel) {
+            while (frameBuffer.hasRemaining()) {
+                int written = channel.write(frameBuffer);
+                if (written == 0) {
+                    Thread.yield();
+                }
+            }
+        }
+        log.debug("Sent framed TCP message ({} bytes) to client", frameBuffer.capacity());
+    }
+
+    /**
+     * Sends a framed JSON message to an ambulance simulator by its registered ambulance ID.
+     *
+     * @param ambulanceId the target ambulance identifier (e.g. "AMB-01")
+     * @param jsonPayload the UTF-8 JSON message string
+     * @return true if target ambulance was connected and message was transmitted, false otherwise
+     * @throws IOException if network transmission fails
+     */
+    public boolean sendFramedMessage(String ambulanceId, String jsonPayload) throws IOException {
+        Optional<SocketChannel> channelOpt = connectionRegistry.getChannel(ambulanceId);
+        if (channelOpt.isEmpty()) {
+            log.warn("Cannot send message to ambulance [{}]: vehicle is not connected on TCP control port", ambulanceId);
+            return false;
+        }
+
+        sendFramedMessage(channelOpt.get(), jsonPayload);
+        return true;
+    }
+
+    /**
+     * Serializes an arbitrary payload object to JSON and transmits it to a target ambulance.
+     */
+    public boolean sendFramedMessage(String ambulanceId, Object payloadObject) throws IOException {
+        String json = messageDispatcher.getObjectMapper().writeValueAsString(payloadObject);
+        return sendFramedMessage(ambulanceId, json);
     }
 
     /**

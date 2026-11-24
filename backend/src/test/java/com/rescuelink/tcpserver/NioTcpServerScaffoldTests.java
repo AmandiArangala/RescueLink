@@ -157,4 +157,55 @@ class NioTcpServerScaffoldTests {
         }
         assertEquals(0, activeClientKeys);
     }
+
+    @Test
+    void sendFramedMessage_shouldTransmitFramedPayloadToClient() throws Exception {
+        server.start();
+
+        int port = server.getPort();
+        try (SocketChannel clientChannel = SocketChannel.open()) {
+            clientChannel.connect(new InetSocketAddress("127.0.0.1", port));
+            assertTrue(clientChannel.isConnected());
+
+            // Register ambulance via HELLO
+            String helloMsg = "{\"type\":\"HELLO\",\"ambulanceId\":\"AMB-01\"}";
+            clientChannel.write(ConnectionAttachment.encodeFrame(helloMsg));
+
+            // Wait briefly for registration
+            for (int i = 0; i < 20 && !registry.isConnected("AMB-01"); i++) {
+                Thread.sleep(50);
+            }
+            assertTrue(registry.isConnected("AMB-01"));
+
+            // Server sends framed outbound command to AMB-01
+            String outboundCommand = "{\"type\":\"APPLY_STATUS\",\"action\":\"MISSION_COMPLETED\"}";
+            boolean sent = server.sendFramedMessage("AMB-01", outboundCommand);
+            assertTrue(sent);
+
+            // Client receives and decodes the framed message
+            ByteBuffer headerBuf = ByteBuffer.allocate(4);
+            while (headerBuf.hasRemaining()) {
+                clientChannel.read(headerBuf);
+            }
+            headerBuf.flip();
+            int frameLen = headerBuf.getInt();
+            assertEquals(outboundCommand.getBytes(java.nio.charset.StandardCharsets.UTF_8).length, frameLen);
+
+            ByteBuffer payloadBuf = ByteBuffer.allocate(frameLen);
+            while (payloadBuf.hasRemaining()) {
+                clientChannel.read(payloadBuf);
+            }
+            payloadBuf.flip();
+            String receivedPayload = new String(payloadBuf.array(), java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(outboundCommand, receivedPayload);
+        }
+    }
+
+    @Test
+    void sendFramedMessage_unconnectedAmbulance_shouldReturnFalse() throws Exception {
+        server.start();
+
+        boolean sent = server.sendFramedMessage("AMB-NONEXISTENT", "{\"test\":true}");
+        assertFalse(sent);
+    }
 }

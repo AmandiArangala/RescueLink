@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import com.rescuelink.config.TcpServerProperties;
+import com.rescuelink.event.AmbulanceDisconnectedEvent;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
@@ -207,5 +210,41 @@ class NioTcpServerScaffoldTests {
 
         boolean sent = server.sendFramedMessage("AMB-NONEXISTENT", "{\"test\":true}");
         assertFalse(sent);
+    }
+
+    @Test
+    void clientDisconnect_withRegisteredAmbulance_shouldPublishDisconnectedEventAndCleanUp() throws Exception {
+        org.springframework.context.ApplicationEventPublisher mockPublisher = mock(org.springframework.context.ApplicationEventPublisher.class);
+        server = new NioTcpServer(
+                properties,
+                registry,
+                new TcpMessageDispatcher(new com.fasterxml.jackson.databind.ObjectMapper(), registry, mockPublisher),
+                mockPublisher
+        );
+        server.start();
+
+        int port = server.getPort();
+        SocketChannel clientChannel = SocketChannel.open();
+        clientChannel.connect(new InetSocketAddress("127.0.0.1", port));
+        assertTrue(clientChannel.isConnected());
+
+        // Register AMB-09
+        String helloMsg = "{\"type\":\"HELLO\",\"ambulanceId\":\"AMB-09\"}";
+        clientChannel.write(ConnectionAttachment.encodeFrame(helloMsg));
+
+        for (int i = 0; i < 20 && !registry.isConnected("AMB-09"); i++) {
+            Thread.sleep(50);
+        }
+        assertTrue(registry.isConnected("AMB-09"));
+
+        // Close socket
+        clientChannel.close();
+
+        // Wait briefly for disconnect processing
+        for (int i = 0; i < 20 && registry.isConnected("AMB-09"); i++) {
+            Thread.sleep(50);
+        }
+        assertFalse(registry.isConnected("AMB-09"));
+        verify(mockPublisher).publishEvent(new AmbulanceDisconnectedEvent("AMB-09"));
     }
 }

@@ -1,6 +1,7 @@
 package com.rescuelink.tcpserver;
 
 import com.rescuelink.config.TcpServerProperties;
+import com.rescuelink.event.AmbulanceDisconnectedEvent;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
@@ -18,6 +19,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -34,6 +36,7 @@ public class NioTcpServer {
     private final TcpServerProperties properties;
     private final AmbulanceConnectionRegistry connectionRegistry;
     private final TcpMessageDispatcher messageDispatcher;
+    private final ApplicationEventPublisher eventPublisher;
 
     private ServerSocketChannel serverChannel;
     private Selector selector;
@@ -43,11 +46,21 @@ public class NioTcpServer {
     public NioTcpServer(
             TcpServerProperties properties,
             AmbulanceConnectionRegistry connectionRegistry,
-            TcpMessageDispatcher messageDispatcher
+            TcpMessageDispatcher messageDispatcher,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.properties = properties;
         this.connectionRegistry = connectionRegistry;
         this.messageDispatcher = messageDispatcher;
+        this.eventPublisher = eventPublisher;
+    }
+
+    public NioTcpServer(
+            TcpServerProperties properties,
+            AmbulanceConnectionRegistry connectionRegistry,
+            TcpMessageDispatcher messageDispatcher
+    ) {
+        this(properties, connectionRegistry, messageDispatcher, null);
     }
 
     public NioTcpServer(
@@ -57,7 +70,7 @@ public class NioTcpServer {
         this(properties, connectionRegistry, new TcpMessageDispatcher(
                 new com.fasterxml.jackson.databind.ObjectMapper(),
                 connectionRegistry
-        ));
+        ), null);
     }
 
     /**
@@ -210,24 +223,45 @@ public class NioTcpServer {
     }
 
     /**
-     * Cleans up channel resources, cancels selection key, and removes from registry.
+     * Cleans up channel resources, cancels selection key, unregisters from registry,
+     * and publishes an AmbulanceDisconnectedEvent if the client had registered.
      */
     protected void closeChannel(SelectionKey key, SocketChannel channel) {
+        String ambulanceId = null;
+
+        if (key != null && key.attachment() instanceof ConnectionAttachment att) {
+            ambulanceId = att.getAmbulanceId();
+        }
+
         try {
-            connectionRegistry.unregister(channel);
+            if (channel != null) {
+                Optional<String> unregId = connectionRegistry.unregister(channel);
+                if (ambulanceId == null && unregId.isPresent()) {
+                    ambulanceId = unregId.get();
+                }
+            }
         } catch (Exception ignore) {
         }
+
         try {
             if (key != null) {
                 key.cancel();
             }
         } catch (Exception ignore) {
         }
+
         try {
             if (channel != null && channel.isOpen()) {
                 channel.close();
             }
         } catch (IOException ignore) {
+        }
+
+        if (ambulanceId != null) {
+            log.info("Ambulance [{}] disconnected: channel closed and unregistered", ambulanceId);
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(new AmbulanceDisconnectedEvent(ambulanceId));
+            }
         }
     }
 
@@ -320,6 +354,15 @@ public class NioTcpServer {
 
         try {
             if (selector != null && selector.isOpen()) {
+                for (SelectionKey key : selector.keys()) {
+                    try {
+                        key.cancel();
+                        if (key.channel() != null && key.channel().isOpen()) {
+                            key.channel().close();
+                        }
+                    } catch (IOException ignore) {
+                    }
+                }
                 selector.close();
             }
         } catch (IOException e) {

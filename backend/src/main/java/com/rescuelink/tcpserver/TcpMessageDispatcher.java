@@ -8,6 +8,7 @@ import com.rescuelink.event.AssignmentDeliveredEvent;
 import java.nio.channels.SocketChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
@@ -25,12 +26,20 @@ public class TcpMessageDispatcher {
     private final AmbulanceConnectionRegistry connectionRegistry;
     private final ApplicationEventPublisher eventPublisher;
 
+    @Autowired
+    public TcpMessageDispatcher(
+            AmbulanceConnectionRegistry connectionRegistry,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        this(new ObjectMapper(), connectionRegistry, eventPublisher);
+    }
+
     public TcpMessageDispatcher(
             ObjectMapper objectMapper,
             AmbulanceConnectionRegistry connectionRegistry,
             ApplicationEventPublisher eventPublisher
     ) {
-        this.objectMapper = objectMapper;
+        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
         this.connectionRegistry = connectionRegistry;
         this.eventPublisher = eventPublisher;
     }

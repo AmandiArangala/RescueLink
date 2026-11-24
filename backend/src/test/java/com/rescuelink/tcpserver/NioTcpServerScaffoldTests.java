@@ -8,8 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.rescuelink.config.TcpServerProperties;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.SocketChannel;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,5 +98,63 @@ class NioTcpServerScaffoldTests {
 
             assertTrue(foundClientKey, "Selector should contain registered client SocketChannel with ConnectionAttachment");
         }
+    }
+
+    @Test
+    void readFramedMessage_shouldDecodeIncomingFrame() throws Exception {
+        List<String> receivedMessages = new CopyOnWriteArrayList<>();
+
+        server = new NioTcpServer(properties, registry) {
+            @Override
+            protected void dispatchMessage(SocketChannel channel, ConnectionAttachment attachment, String message) {
+                receivedMessages.add(message);
+            }
+        };
+        server.start();
+
+        int port = server.getPort();
+        try (SocketChannel clientChannel = SocketChannel.open()) {
+            clientChannel.connect(new InetSocketAddress("127.0.0.1", port));
+            assertTrue(clientChannel.isConnected());
+
+            String jsonPayload = "{\"type\":\"HELLO\",\"ambulanceId\":\"AMB-01\"}";
+            ByteBuffer frame = ConnectionAttachment.encodeFrame(jsonPayload);
+            clientChannel.write(frame);
+
+            // Wait briefly for the selector loop to read and decode
+            for (int i = 0; i < 20 && receivedMessages.isEmpty(); i++) {
+                Thread.sleep(50);
+            }
+
+            assertEquals(1, receivedMessages.size());
+            assertEquals(jsonPayload, receivedMessages.get(0));
+        }
+    }
+
+    @Test
+    void clientDisconnect_shouldCleanUpChannel() throws Exception {
+        server.start();
+
+        int port = server.getPort();
+        SocketChannel clientChannel = SocketChannel.open();
+        clientChannel.connect(new InetSocketAddress("127.0.0.1", port));
+        assertTrue(clientChannel.isConnected());
+
+        Thread.sleep(100);
+
+        // Close client socket to simulate EOF
+        clientChannel.close();
+
+        // Wait briefly for selector to process EOF
+        Thread.sleep(150);
+
+        // Verify client channel is closed and no valid client keys remain
+        long activeClientKeys = 0;
+        for (SelectionKey key : server.getSelector().keys()) {
+            if (key.channel() instanceof SocketChannel && key.isValid()) {
+                activeClientKeys++;
+            }
+        }
+        assertEquals(0, activeClientKeys);
     }
 }

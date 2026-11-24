@@ -11,6 +11,7 @@ import java.nio.channels.Selector;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -155,10 +156,65 @@ public class NioTcpServer {
 
     /**
      * Handler for SelectionKey.OP_READ (inbound framed data ready).
-     * Detailed frame decoding and dispatching implemented in Commit 54.
+     * Reads available bytes into ConnectionAttachment, extracts complete 4-byte length-prefixed
+     * frames, and dispatches each message. Closes channel on EOF (-1) or framing error.
      */
     protected void handleRead(SelectionKey key) {
-        log.debug("OP_READ event triggered on key: {}", key);
+        SocketChannel channel = (SocketChannel) key.channel();
+        ConnectionAttachment attachment = (ConnectionAttachment) key.attachment();
+
+        if (attachment == null) {
+            log.warn("No ConnectionAttachment found on SelectionKey for channel: {}", channel);
+            closeChannel(key, channel);
+            return;
+        }
+
+        try {
+            List<String> messages = attachment.readFrames(channel);
+            for (String message : messages) {
+                dispatchMessage(channel, attachment, message);
+            }
+        } catch (IOException e) {
+            log.info("Client disconnected (EOF / IO error): {}", e.getMessage());
+            closeChannel(key, channel);
+        } catch (IllegalArgumentException e) {
+            log.warn("Malformed TCP frame length from client, closing connection: {}", e.getMessage());
+            closeChannel(key, channel);
+        } catch (Exception e) {
+            log.error("Unexpected error reading from client: {}", e.getMessage(), e);
+            closeChannel(key, channel);
+        }
+    }
+
+    /**
+     * Dispatches a decoded framed JSON message.
+     * Delegated to TcpMessageDispatcher in Commit 55.
+     */
+    protected void dispatchMessage(SocketChannel channel, ConnectionAttachment attachment, String message) {
+        log.debug("Decoded framed message from [{}]: {}",
+                attachment.getAmbulanceId() != null ? attachment.getAmbulanceId() : "unregistered", message);
+    }
+
+    /**
+     * Cleans up channel resources, cancels selection key, and removes from registry.
+     */
+    protected void closeChannel(SelectionKey key, SocketChannel channel) {
+        try {
+            connectionRegistry.unregister(channel);
+        } catch (Exception ignore) {
+        }
+        try {
+            if (key != null) {
+                key.cancel();
+            }
+        } catch (Exception ignore) {
+        }
+        try {
+            if (channel != null && channel.isOpen()) {
+                channel.close();
+            }
+        } catch (IOException ignore) {
+        }
     }
 
     /**

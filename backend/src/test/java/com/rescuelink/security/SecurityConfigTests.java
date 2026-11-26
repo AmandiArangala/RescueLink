@@ -3,6 +3,8 @@ package com.rescuelink.security;
 import com.rescuelink.controller.AmbulanceController;
 import com.rescuelink.controller.AuthController;
 import com.rescuelink.controller.OperatorController;
+import com.rescuelink.controller.SimulatorNetworkController;
+import com.rescuelink.network.SimulatorEndpointResolver;
 import com.rescuelink.dto.OperatorDtos;
 import com.rescuelink.entity.AppUser;
 import com.rescuelink.entity.UserRole;
@@ -34,7 +36,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Runs real requests through the security filter chain: login, role rules,
  * operator-owns-ambulance rule, and that client-sent role headers are ignored.
  */
-@WebMvcTest(controllers = {AuthController.class, AmbulanceController.class, OperatorController.class})
+@WebMvcTest(controllers = {AuthController.class, AmbulanceController.class, OperatorController.class,
+        SimulatorNetworkController.class})
 @Import({SecurityConfig.class, JwtTokenService.class, AuthProperties.class})
 class SecurityConfigTests {
 
@@ -53,6 +56,8 @@ class SecurityConfigTests {
     private OperatorService operatorService;
     @MockitoBean
     private SseEventHub sseEventHub;
+    @MockitoBean
+    private SimulatorEndpointResolver endpointResolver;
 
     private static final AppUser DISPATCHER =
             new AppUser("dispatcher", "unused", "Hospital Dispatcher", UserRole.DISPATCHER, null);
@@ -119,6 +124,22 @@ class SecurityConfigTests {
         mockMvc.perform(get("/ambulances").header("Authorization", bearer(AMB02)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("FORBIDDEN_ROLE"));
+    }
+
+    @Test
+    void simulatorEndpointsAreDispatcherOnly() throws Exception {
+        when(endpointResolver.serverAddresses()).thenReturn(
+                new SimulatorEndpointResolver.ServerAddresses("rescue-host", List.of("192.168.1.10"), 9001));
+        when(endpointResolver.endpoints()).thenReturn(List.of());
+
+        mockMvc.perform(get("/simulators/endpoints").header("Authorization", bearer(DISPATCHER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.server.hostName").value("rescue-host"))
+                .andExpect(jsonPath("$.server.tcpPort").value(9001));
+        mockMvc.perform(get("/simulators/endpoints").header("Authorization", bearer(AMB02)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/simulators/endpoints"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

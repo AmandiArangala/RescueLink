@@ -73,7 +73,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/reports/form-options").permitAll()
                         .requestMatchers(HttpMethod.POST, "/reports").permitAll()
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers("/reports/**", "/assignments/**", "/ambulances/**")
+                        .requestMatchers("/reports/**", "/assignments/**", "/ambulances/**", "/simulators/**")
                                 .hasRole(DISPATCHER)
                         .requestMatchers("/operator/{ambulanceId}/**").access(ownAmbulanceOnly())
                         .anyRequest().authenticated())

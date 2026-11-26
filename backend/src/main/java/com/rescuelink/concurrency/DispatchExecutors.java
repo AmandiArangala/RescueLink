@@ -60,7 +60,7 @@ public class DispatchExecutors {
     }
 
     @PreDestroy
-    void shutdown() throws InterruptedException {
+    public void shutdown() throws InterruptedException {
         timers.shutdownNow();
         workers.shutdown();
         if (!workers.awaitTermination(5, TimeUnit.SECONDS)) {

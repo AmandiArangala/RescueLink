@@ -1,8 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import type { AmbulanceStatus } from "@/types";
 
-const DISPATCHER_HEADERS = { "X-Role": "DISPATCHER" } as const;
-
 export type FleetAmbulance = {
   id: string;
   vehicleNumber?: string | null;
@@ -23,9 +21,7 @@ export type StatusHistoryEntry = {
 };
 
 export function getFleetAmbulances(): Promise<FleetAmbulance[]> {
-  return apiFetch<FleetAmbulance[]>("/ambulances", {
-    headers: DISPATCHER_HEADERS,
-  });
+  return apiFetch<FleetAmbulance[]>("/ambulances");
 }
 
 export function getAmbulanceHistory(
@@ -34,7 +30,6 @@ export function getAmbulanceHistory(
 ): Promise<StatusHistoryEntry[]> {
   return apiFetch<StatusHistoryEntry[]>(
     `/ambulances/${encodeURIComponent(ambulanceId)}/history?limit=${limit}`,
-    { headers: DISPATCHER_HEADERS },
   );
 }
 
@@ -45,7 +40,6 @@ export function markAmbulanceOutOfService(
     `/ambulances/${encodeURIComponent(ambulanceId)}/out-of-service`,
     {
       method: "POST",
-      headers: DISPATCHER_HEADERS,
     },
   );
 }
@@ -57,7 +51,6 @@ export function returnAmbulanceToService(
     `/ambulances/${encodeURIComponent(ambulanceId)}/return-to-service`,
     {
       method: "POST",
-      headers: DISPATCHER_HEADERS,
     },
   );
 }

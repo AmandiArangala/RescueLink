@@ -3,9 +3,6 @@
 import { apiFetch } from "@/lib/api";
 import type { AmbulanceStatus, AssignmentStatus, EmergencyType, ReportStatus } from "@/types";
 
-/** Every dispatcher call carries the demo role header (api-contract section 1). */
-const DISPATCHER_HEADERS = { "X-Role": "DISPATCHER" } as const;
-
 export type Ambulance = {
   id: string;
   vehicleNumber?: string | null;
@@ -53,28 +50,23 @@ export type PendingReport = {
 
 /** GET /reports?status=PENDING (Member 1's endpoint; dispatcher view). */
 export function getPendingReports(): Promise<PendingReport[]> {
-  return apiFetch<PendingReport[]>("/reports?status=PENDING", {
-    headers: DISPATCHER_HEADERS,
-  });
+  return apiFetch<PendingReport[]>("/reports?status=PENDING");
 }
 
 /** GET /ambulances (owned by Member 4; dispatcher reads it to pick a unit). */
 export function getAmbulances(): Promise<Ambulance[]> {
-  return apiFetch<Ambulance[]>("/ambulances", { headers: DISPATCHER_HEADERS });
+  return apiFetch<Ambulance[]>("/ambulances");
 }
 
 /** GET /assignments[?active=true]. */
 export function getAssignments(activeOnly = true): Promise<Assignment[]> {
-  return apiFetch<Assignment[]>(`/assignments?active=${activeOnly}`, {
-    headers: DISPATCHER_HEADERS,
-  });
+  return apiFetch<Assignment[]>(`/assignments?active=${activeOnly}`);
 }
 
 /** POST /assignments - reserve a reachable ambulance for a pending report. */
 export function createAssignment(reportId: number, ambulanceId: string): Promise<Assignment> {
   return apiFetch<Assignment>("/assignments", {
     method: "POST",
-    headers: DISPATCHER_HEADERS,
     body: JSON.stringify({ reportId, ambulanceId }),
   });
 }

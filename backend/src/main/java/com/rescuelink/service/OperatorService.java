@@ -6,13 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.rescuelink.dto.OperatorDtos;
 import com.rescuelink.entity.Ambulance;
 import com.rescuelink.entity.Assignment;
-import com.rescuelink.entity.ReportStatus;
 import com.rescuelink.repository.AmbulanceRepository;
 import com.rescuelink.repository.AssignmentRepository;
 import com.rescuelink.tcpserver.TcpControlServer;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -25,14 +26,20 @@ public class OperatorService {
     private final AssignmentRepository assignments;
     private final TcpControlServer tcpServer;
     private final SseEventHub events;
+    private final AssignmentService assignmentService;
+    private final TransactionTemplate transactions;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public OperatorService(AmbulanceRepository ambulances, AssignmentRepository assignments,
-                           TcpControlServer tcpServer, SseEventHub events) {
+                           TcpControlServer tcpServer, SseEventHub events,
+                           AssignmentService assignmentService,
+                           PlatformTransactionManager transactionManager) {
         this.ambulances = ambulances;
         this.assignments = assignments;
         this.tcpServer = tcpServer;
         this.events = events;
+        this.assignmentService = assignmentService;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     @Transactional(readOnly = true)
@@ -148,7 +155,10 @@ public class OperatorService {
         CompletableFuture.runAsync(() -> {
             try {
                 JsonNode message = confirmation.get(5, TimeUnit.SECONDS);
-                applyConfirmedAction(actionId, ambulanceId, commandType, message);
+                // Called on this object directly, so @Transactional would be
+                // bypassed; run it in an explicit transaction instead.
+                transactions.executeWithoutResult(status ->
+                        applyConfirmedAction(actionId, ambulanceId, commandType, message));
             } catch (java.util.concurrent.TimeoutException exception) {
                 tcpServer.removeConfirmation(actionId);
                 events.publish("OPERATOR", ambulanceId, "alert",
@@ -157,6 +167,11 @@ public class OperatorService {
                                 "actionId", actionId));
             } catch (Exception exception) {
                 tcpServer.removeConfirmation(actionId);
+                events.publish("OPERATOR", ambulanceId, "alert",
+                        java.util.Map.of("error", "OPERATOR_ACTION_FAILED",
+                                "message", "The confirmed action could not be saved: "
+                                        + String.valueOf(exception.getMessage()),
+                                "actionId", actionId));
             }
         });
     }
@@ -165,29 +180,35 @@ public class OperatorService {
     public void applyConfirmedAction(String actionId, String ambulanceId,
                                      String commandType, JsonNode message) {
         String type = message.has("type") ? message.get("type").asText() : null;
+        if ("REJECT".equals(type)) {
+            events.publish("OPERATOR", ambulanceId, "alert",
+                    java.util.Map.of("error", "SIMULATOR_REJECTED",
+                            "message", "The simulator rejected the command: "
+                                    + message.path("reason").asText("unknown reason"),
+                            "actionId", actionId));
+            return;
+        }
         if (!"CONFIRM".equals(type)) return;
 
-        Ambulance ambulance = ambulances.findById(ambulanceId).orElseThrow(() ->
-                notFound("Ambulance not found"));
         if ("APPLY_DECISION".equals(commandType)) {
+            // Delegate to the assignment service: its conditional claim makes
+            // accept, decline and the timeout job safe against each other.
             long assignmentId = message.path("assignmentId").asLong();
             Assignment assignment = assignments.findById(assignmentId).orElseThrow(() ->
                     notFound("Assignment not found"));
-            if (assignment.getStatus() != Assignment.AssignmentStatus.AWAITING_RESPONSE) return;
-
-            String decision = message.path("decision").asText();
-            assignment.setRespondedAt(Instant.now());
-            if ("ACCEPT".equals(decision)) {
-                assignment.setStatus(Assignment.AssignmentStatus.ACCEPTED);
-                ambulance.setStatus(Ambulance.AmbulanceStatus.ON_EMERGENCY);
-                assignment.getReport().setStatus(ReportStatus.IN_PROGRESS);
+            if ("ACCEPT".equals(message.path("decision").asText())) {
+                assignmentService.accept(assignmentId);
             } else {
-                assignment.setStatus(Assignment.AssignmentStatus.DECLINED);
-                ambulance.setStatus(Ambulance.AmbulanceStatus.AT_HOSPITAL);
-                assignment.getReport().setStatus(ReportStatus.PENDING);
+                // A decline confirmed after the window closed counts as a timeout.
+                Instant deadline = assignment.getResponseDeadline();
+                boolean late = deadline != null && Instant.now().isAfter(deadline);
+                assignmentService.release(assignmentId, late
+                        ? Assignment.AssignmentStatus.TIMED_OUT
+                        : Assignment.AssignmentStatus.DECLINED);
             }
-            assignments.save(assignment);
         } else {
+            Ambulance ambulance = ambulances.findById(ambulanceId).orElseThrow(() ->
+                    notFound("Ambulance not found"));
             String action = message.path("action").asText();
             switch (action) {
                 case "MISSION_COMPLETED" -> {
@@ -202,8 +223,12 @@ public class OperatorService {
                 case "AT_HOSPITAL" -> ambulance.setStatus(Ambulance.AmbulanceStatus.AT_HOSPITAL);
                 case "OUT_OF_SERVICE" -> ambulance.setStatus(Ambulance.AmbulanceStatus.OUT_OF_SERVICE);
             }
+            ambulances.save(ambulance);
         }
-        ambulances.save(ambulance);
+        // Reload: the assignment service's conditional updates clear the
+        // persistence context, so publish the ambulance as stored now.
+        Ambulance ambulance = ambulances.findById(ambulanceId).orElseThrow(() ->
+                notFound("Ambulance not found"));
         events.publish("OPERATOR", ambulanceId, "ambulance.updated",
                 OperatorDtos.AmbulanceResponse.from(ambulance));
         events.publish("OPERATOR", ambulanceId, "assignment.updated",

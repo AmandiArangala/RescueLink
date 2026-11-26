@@ -44,8 +44,25 @@ export default function DispatcherPage() {
     const [reportsResult, ambulancesResult, assignmentsResult] =
       await Promise.allSettled([getPendingReports(), getAmbulances(), getAssignments(true)]);
 
-    if (reportsResult.status === "fulfilled") setReports(reportsResult.value);
-    if (ambulancesResult.status === "fulfilled") setAmbulances(ambulancesResult.value);
+    // Drop a selection the new data no longer offers, so it cannot silently
+    // come back (e.g. when a declined report returns to PENDING later).
+    if (reportsResult.status === "fulfilled") {
+      const nextReports = reportsResult.value;
+      setReports(nextReports);
+      setSelectedReportId((id) =>
+        id !== null && nextReports.some((report) => report.id === id) ? id : null,
+      );
+    }
+    if (ambulancesResult.status === "fulfilled") {
+      const nextAmbulances = ambulancesResult.value;
+      setAmbulances(nextAmbulances);
+      setSelectedAmbulanceId((id) =>
+        id !== null &&
+        nextAmbulances.some((ambulance) => ambulance.id === id && isAssignable(ambulance))
+          ? id
+          : null,
+      );
+    }
     if (assignmentsResult.status === "fulfilled") setAssignments(assignmentsResult.value);
 
     const failed = [reportsResult, ambulancesResult, assignmentsResult].some(
@@ -59,11 +76,17 @@ export default function DispatcherPage() {
   useEffect(() => {
     // Kick off the first load as a microtask so the fetch (and its setState)
     // runs after the effect commits rather than synchronously inside it.
-    queueMicrotask(() => void refresh());
+    // The flag stops a queued first load from running after cleanup
+    // (fast unmount, or StrictMode's double mount in development).
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void refresh();
+    });
     const interval = setInterval(() => void refresh(), REFRESH_MS);
     // Live updates (Member 5's SSE). Any relevant event triggers a reload.
     const unsubscribe = subscribe("/events?role=DISPATCHER", () => void refresh());
     return () => {
+      cancelled = true;
       clearInterval(interval);
       unsubscribe();
     };

@@ -14,8 +14,9 @@ import com.rescuelink.repository.AssignmentRepository;
 import com.rescuelink.repository.AssignmentReservationRepository;
 import com.rescuelink.repository.EmergencyReportRepository;
 import com.rescuelink.service.AssignmentExceptions.ConflictException;
-import com.rescuelink.tls.AssignmentDeliveryService;
+import com.rescuelink.event.AssignmentReservedEvent;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -32,8 +33,10 @@ import java.util.Set;
  *
  * <p>The reservation (conditional ambulance update, report transition and
  * assignment row) happens in one transaction so two dispatchers cannot both
- * grab the same ambulance. TLS delivery to the simulator is scheduled for
- * <em>after</em> the commit, exactly as api-contract section 3 requires.</p>
+ * grab the same ambulance. TLS delivery to the simulator starts only
+ * <em>after</em> the commit, exactly as api-contract section 3 requires: an
+ * {@link AssignmentReservedEvent} hands it to Member 5's concurrent delivery
+ * jobs and response timer ({@code com.rescuelink.concurrency}).</p>
  */
 @Service
 public class AssignmentServiceImpl implements AssignmentService {
@@ -46,7 +49,7 @@ public class AssignmentServiceImpl implements AssignmentService {
     private final AssignmentReservationRepository reservationRepository;
     private final AmbulanceRepository ambulanceRepository;
     private final EmergencyReportRepository reportRepository;
-    private final AssignmentDeliveryService deliveryService;
+    private final ApplicationEventPublisher applicationEvents;
     private final DispatchEventPublisher events;
     private final StatusHistoryService statusHistory;
     private final int responseTimeoutSeconds;
@@ -55,7 +58,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                                  AssignmentReservationRepository reservationRepository,
                                  AmbulanceRepository ambulanceRepository,
                                  EmergencyReportRepository reportRepository,
-                                 AssignmentDeliveryService deliveryService,
+                                 ApplicationEventPublisher applicationEvents,
                                  DispatchEventPublisher events,
                                  StatusHistoryService statusHistory,
                                  @Value("${rescuelink.assignment.response-timeout-seconds:30}")
@@ -64,7 +67,7 @@ public class AssignmentServiceImpl implements AssignmentService {
         this.reservationRepository = reservationRepository;
         this.ambulanceRepository = ambulanceRepository;
         this.reportRepository = reportRepository;
-        this.deliveryService = deliveryService;
+        this.applicationEvents = applicationEvents;
         this.events = events;
         this.statusHistory = statusHistory;
         this.responseTimeoutSeconds = responseTimeoutSeconds;
@@ -111,9 +114,11 @@ public class AssignmentServiceImpl implements AssignmentService {
         statusHistory.recordTransition(
                 ambulance, saved, AmbulanceStatus.AT_HOSPITAL, AmbulanceStatus.ASSIGNED);
 
+        // After commit: tell dashboards, then let Member 5's dispatch jobs start
+        // concurrent TLS delivery and the 30 s response timer.
         afterCommit(() -> {
             events.publishAssignmentUpdated(saved);
-            deliveryService.deliver(saved);
+            applicationEvents.publishEvent(new AssignmentReservedEvent(saved));
         });
 
         return AssignmentResponse.from(saved);

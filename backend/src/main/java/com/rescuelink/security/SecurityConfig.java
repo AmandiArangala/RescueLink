@@ -35,7 +35,8 @@ import java.util.Objects;
  * Login-based access control (replaces trusting client-sent role headers).
  *
  * <ul>
- *   <li>Public: submitting a report, its form options, login, health.</li>
+ *   <li>Public: submitting a report, its form options, login, health and
+ *       the footer's SSE test stream.</li>
  *   <li>DISPATCHER: reports, assignments, ambulances.</li>
  *   <li>OPERATOR: only {@code /operator/{ambulanceId}/**} for their own ambulance.</li>
  *   <li>Any signed-in user: the SSE stream and {@code /auth/me}.</li>
@@ -70,10 +71,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/health").permitAll()
+                        // Footer system check: sends one test event and closes, no data.
+                        .requestMatchers(HttpMethod.GET, "/events/test").permitAll()
                         .requestMatchers(HttpMethod.GET, "/reports/form-options").permitAll()
                         .requestMatchers(HttpMethod.POST, "/reports").permitAll()
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers("/reports/**", "/assignments/**", "/ambulances/**")
+                        .requestMatchers("/reports/**", "/assignments/**", "/ambulances/**", "/simulators/**")
                                 .hasRole(DISPATCHER)
                         .requestMatchers("/operator/{ambulanceId}/**").access(ownAmbulanceOnly())
                         .anyRequest().authenticated())

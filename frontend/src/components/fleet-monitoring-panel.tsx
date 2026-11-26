@@ -20,9 +20,8 @@ import {
   type FleetAmbulance,
   type StatusHistoryEntry,
 } from "@/lib/fleet";
+import { subscribeStream } from "@/lib/events";
 import { cn } from "@/lib/utils";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080/api";
 const FALLBACK_POLL_MS = 5000;
 
 function formatTimestamp(iso?: string | null): string {
@@ -48,8 +47,6 @@ export function FleetMonitoringPanel({ className }: { className?: string }) {
   const [historyEntries, setHistoryEntries] = useState<StatusHistoryEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
-
-  const hadSseErrorRef = useRef(false);
 
   const loadFleet = useCallback(async () => {
     try {
@@ -108,53 +105,37 @@ export function FleetMonitoringPanel({ className }: { className?: string }) {
     };
   }, []);
 
-  // Live SSE subscription (Member 5); falls back to 5s REST polling when disconnected.
+  // The history row that is open, read by the stream listener below without
+  // re-subscribing every time a different row is opened.
+  const selectedHistoryRef = useRef<string | null>(null);
   useEffect(() => {
-    const source = new EventSource(`${API_URL}/events?role=DISPATCHER`);
+    selectedHistoryRef.current = selectedHistoryId;
+  }, [selectedHistoryId]);
 
-    const handleAmbulanceUpdated = () => {
+  // Live SSE subscription on the shared dispatcher stream (Member 5);
+  // falls back to 5s REST polling while disconnected.
+  useEffect(() => {
+    const reloadFleetAndHistory = () => {
       void loadFleet();
-      if (selectedHistoryId) {
-        void loadHistory(selectedHistoryId);
+      if (selectedHistoryRef.current) {
+        void loadHistory(selectedHistoryRef.current);
       }
     };
 
-    const handleAlert = (event: MessageEvent) => {
-      try {
-        const parsed = JSON.parse(event.data) as { message?: string; code?: string };
-        setLiveAlert(parsed.message ?? parsed.code ?? "Fleet alert received.");
-      } catch {
-        setLiveAlert("Fleet alert received.");
-      }
-      void loadFleet();
-    };
-
-    source.onopen = () => {
-      setSseConnected(true);
-      if (hadSseErrorRef.current) {
-        hadSseErrorRef.current = false;
-        void loadFleet();
-        if (selectedHistoryId) {
-          void loadHistory(selectedHistoryId);
+    return subscribeStream("/events?role=DISPATCHER", {
+      onEvent: (data, eventName) => {
+        if (eventName === "ambulance.updated") {
+          reloadFleetAndHistory();
+        } else if (eventName === "alert") {
+          const alert = data as { message?: string; code?: string };
+          setLiveAlert(alert.message ?? alert.code ?? "Fleet alert received.");
+          void loadFleet();
         }
-      }
-    };
-
-    source.onerror = () => {
-      setSseConnected(false);
-      hadSseErrorRef.current = true;
-    };
-
-    source.addEventListener("ambulance.updated", handleAmbulanceUpdated);
-    source.addEventListener("alert", handleAlert);
-    source.onmessage = handleAmbulanceUpdated;
-
-    return () => {
-      source.removeEventListener("ambulance.updated", handleAmbulanceUpdated);
-      source.removeEventListener("alert", handleAlert);
-      source.close();
-    };
-  }, [loadFleet, loadHistory, selectedHistoryId]);
+      },
+      onReconnect: reloadFleetAndHistory,
+      onStatus: (status) => setSseConnected(status === "live"),
+    });
+  }, [loadFleet, loadHistory]);
 
   useEffect(() => {
     if (sseConnected) return;

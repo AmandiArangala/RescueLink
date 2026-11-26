@@ -3,6 +3,8 @@ package com.rescuelink.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.rescuelink.concurrency.ConfirmationTimer;
+import com.rescuelink.dto.AmbulanceDtos;
 import com.rescuelink.dto.OperatorDtos;
 import com.rescuelink.entity.Ambulance;
 import com.rescuelink.entity.Assignment;
@@ -17,8 +19,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 @Service
 public class OperatorService {
@@ -28,18 +28,21 @@ public class OperatorService {
     private final SseEventHub events;
     private final AssignmentService assignmentService;
     private final TransactionTemplate transactions;
+    private final ConfirmationTimer confirmations;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public OperatorService(AmbulanceRepository ambulances, AssignmentRepository assignments,
                            TcpControlServer tcpServer, SseEventHub events,
                            AssignmentService assignmentService,
-                           PlatformTransactionManager transactionManager) {
+                           PlatformTransactionManager transactionManager,
+                           ConfirmationTimer confirmations) {
         this.ambulances = ambulances;
         this.assignments = assignments;
         this.tcpServer = tcpServer;
         this.events = events;
         this.assignmentService = assignmentService;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.confirmations = confirmations;
     }
 
     @Transactional(readOnly = true)
@@ -102,7 +105,7 @@ public class OperatorService {
         scheduleConfirmation(actionId, ambulanceId, "APPLY_DECISION");
 
         if (!tcpServer.send(ambulanceId, command)) {
-            tcpServer.removeConfirmation(actionId);
+            confirmations.cancel(actionId);
             throw new OperatorExceptions.ApiException(HttpStatus.SERVICE_UNAVAILABLE,
                     "SIMULATOR_NOT_CONNECTED", "The ambulance simulator could not receive the command");
         }
@@ -143,37 +146,38 @@ public class OperatorService {
 
         scheduleConfirmation(actionId, ambulanceId, "APPLY_STATUS");
         if (!tcpServer.send(ambulanceId, command)) {
-            tcpServer.removeConfirmation(actionId);
+            confirmations.cancel(actionId);
             throw unavailable();
         }
         return new OperatorDtos.ActionResponse(actionId, "WAITING_FOR_SIMULATOR");
     }
 
+    /**
+     * Wait for the simulator's reply on Member 5's {@link ConfirmationTimer}:
+     * the reply is applied on a worker thread; with no reply within 5 s the
+     * database is left unchanged and the operator is alerted.
+     */
     private void scheduleConfirmation(String actionId, String ambulanceId, String commandType) {
-        CompletableFuture<JsonNode> confirmation = new CompletableFuture<>();
-        tcpServer.onConfirmation(actionId, confirmation::complete);
-        CompletableFuture.runAsync(() -> {
-            try {
-                JsonNode message = confirmation.get(5, TimeUnit.SECONDS);
-                // Called on this object directly, so @Transactional would be
-                // bypassed; run it in an explicit transaction instead.
-                transactions.executeWithoutResult(status ->
-                        applyConfirmedAction(actionId, ambulanceId, commandType, message));
-            } catch (java.util.concurrent.TimeoutException exception) {
-                tcpServer.removeConfirmation(actionId);
-                events.publish("OPERATOR", ambulanceId, "alert",
+        confirmations.expect(actionId,
+                message -> {
+                    try {
+                        // Called on this object directly, so @Transactional would be
+                        // bypassed; run it in an explicit transaction instead.
+                        transactions.executeWithoutResult(status ->
+                                applyConfirmedAction(actionId, ambulanceId, commandType, message));
+                    } catch (RuntimeException exception) {
+                        events.publish("OPERATOR", ambulanceId, "alert",
+                                java.util.Map.of("error", "OPERATOR_ACTION_FAILED",
+                                        "message", "The confirmed action could not be saved: "
+                                                + String.valueOf(exception.getMessage()),
+                                        "actionId", actionId));
+                    }
+                },
+                () -> events.publish("OPERATOR", ambulanceId, "alert",
                         java.util.Map.of("error", "SIMULATOR_CONFIRMATION_TIMEOUT",
-                                "message", "The simulator did not confirm within 5 seconds",
-                                "actionId", actionId));
-            } catch (Exception exception) {
-                tcpServer.removeConfirmation(actionId);
-                events.publish("OPERATOR", ambulanceId, "alert",
-                        java.util.Map.of("error", "OPERATOR_ACTION_FAILED",
-                                "message", "The confirmed action could not be saved: "
-                                        + String.valueOf(exception.getMessage()),
-                                "actionId", actionId));
-            }
-        });
+                                "message", "The simulator did not confirm within "
+                                        + confirmations.timeoutSeconds() + " seconds",
+                                "actionId", actionId)));
     }
 
     @Transactional
@@ -231,6 +235,8 @@ public class OperatorService {
                 notFound("Ambulance not found"));
         events.publish("OPERATOR", ambulanceId, "ambulance.updated",
                 OperatorDtos.AmbulanceResponse.from(ambulance));
+        // Dispatchers track the fleet too (e.g. RETURNING after mission completed).
+        events.toDispatchers("ambulance.updated", AmbulanceDtos.AmbulanceResponse.from(ambulance));
         events.publish("OPERATOR", ambulanceId, "assignment.updated",
                 java.util.Map.of("actionId", actionId, "ambulanceId", ambulanceId));
     }

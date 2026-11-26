@@ -57,7 +57,9 @@ export default function DispatcherPage() {
   }, []);
 
   useEffect(() => {
-    void refresh();
+    // Kick off the first load as a microtask so the fetch (and its setState)
+    // runs after the effect commits rather than synchronously inside it.
+    queueMicrotask(() => void refresh());
     const interval = setInterval(() => void refresh(), REFRESH_MS);
     // Live updates (Member 5's SSE). Any relevant event triggers a reload.
     const unsubscribe = subscribe("/events?role=DISPATCHER", () => void refresh());
@@ -67,31 +69,28 @@ export default function DispatcherPage() {
     };
   }, [refresh]);
 
-  // Drop selections that are no longer valid after a refresh.
-  useEffect(() => {
-    if (selectedReportId !== null && !reports.some((report) => report.id === selectedReportId)) {
-      setSelectedReportId(null);
-    }
-  }, [reports, selectedReportId]);
+  // A selection the latest data no longer offers is treated as "no selection".
+  // Deriving this during render (instead of syncing with setState in an effect)
+  // avoids cascading renders and keeps the UI consistent with every refresh.
+  const activeReportId =
+    selectedReportId !== null && reports.some((report) => report.id === selectedReportId)
+      ? selectedReportId
+      : null;
+  const activeAmbulanceId =
+    selectedAmbulanceId !== null &&
+    ambulances.some((ambulance) => ambulance.id === selectedAmbulanceId && isAssignable(ambulance))
+      ? selectedAmbulanceId
+      : null;
 
-  useEffect(() => {
-    if (
-      selectedAmbulanceId !== null &&
-      !ambulances.some((ambulance) => ambulance.id === selectedAmbulanceId && isAssignable(ambulance))
-    ) {
-      setSelectedAmbulanceId(null);
-    }
-  }, [ambulances, selectedAmbulanceId]);
-
-  const canAssign = selectedReportId !== null && selectedAmbulanceId !== null && !assigning;
+  const canAssign = activeReportId !== null && activeAmbulanceId !== null && !assigning;
 
   async function handleAssign() {
-    if (selectedReportId === null || selectedAmbulanceId === null) return;
+    if (activeReportId === null || activeAmbulanceId === null) return;
     setAssigning(true);
     setActionMessage(null);
     setActionError(null);
     try {
-      const assignment = await createAssignment(selectedReportId, selectedAmbulanceId);
+      const assignment = await createAssignment(activeReportId, activeAmbulanceId);
       setActionMessage(
         `Assigned ${assignment.ambulanceId} to report #${assignment.reportId}. Awaiting operator response.`,
       );
@@ -140,7 +139,7 @@ export default function DispatcherPage() {
                 onClick={() => setSelectedReportId(report.id)}
                 className={cn(
                   "flex w-full items-start justify-between gap-3 rounded-lg border p-3 text-left transition-colors",
-                  selectedReportId === report.id
+                  activeReportId === report.id
                     ? "border-primary bg-muted"
                     : "border-border hover:bg-muted/50",
                 )}
@@ -182,7 +181,7 @@ export default function DispatcherPage() {
                   className={cn(
                     "flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left transition-colors",
                     !assignable && "cursor-not-allowed opacity-60",
-                    selectedAmbulanceId === ambulance.id
+                    activeAmbulanceId === ambulance.id
                       ? "border-primary bg-muted"
                       : "border-border hover:bg-muted/50",
                   )}
@@ -205,10 +204,10 @@ export default function DispatcherPage() {
       {/* Assign action */}
       <div className="mt-6 flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="text-sm text-muted-foreground">
-          {selectedReportId !== null && selectedAmbulanceId !== null ? (
+          {activeReportId !== null && activeAmbulanceId !== null ? (
             <span>
-              Assign <span className="font-medium text-foreground">{selectedAmbulanceId}</span> to
-              report <span className="font-medium text-foreground">#{selectedReportId}</span>.
+              Assign <span className="font-medium text-foreground">{activeAmbulanceId}</span> to
+              report <span className="font-medium text-foreground">#{activeReportId}</span>.
             </span>
           ) : (
             <span>Select a pending report and a reachable ambulance to dispatch.</span>

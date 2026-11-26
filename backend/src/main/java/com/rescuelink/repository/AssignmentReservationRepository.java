@@ -35,4 +35,24 @@ public interface AssignmentReservationRepository extends Repository<Ambulance, S
                 @Param("assigned") AmbulanceStatus assigned,
                 @Param("atHospital") AmbulanceStatus atHospital,
                 @Param("now") Instant now);
+
+    /**
+     * Undo a reservation: move an ambulance from {@code ASSIGNED} back to
+     * {@code AT_HOSPITAL} when an operator declines or the response window
+     * elapses (api-contract section 8, step 7). Reachability is not checked -
+     * a reserved ambulance that became unreachable must still be freed. The
+     * conditional {@code status = ASSIGNED} guard makes repeated releases a
+     * no-op, so a late decline racing a timeout cannot double-flip the status.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Ambulance a
+               SET a.status = :atHospital, a.updatedAt = :now
+             WHERE a.id = :id
+               AND a.status = :assigned
+            """)
+    int release(@Param("id") String ambulanceId,
+                @Param("atHospital") AmbulanceStatus atHospital,
+                @Param("assigned") AmbulanceStatus assigned,
+                @Param("now") Instant now);
 }

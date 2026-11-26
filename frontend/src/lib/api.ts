@@ -13,6 +13,13 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     headers: { "Content-Type": "application/json", ...init?.headers },
   });
   if (!res.ok) {
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch {
+      body = await res.text();
+    }
+    throw new ApiError(res.status, body);
     const errorBody = await res.text();
     let errorMessage = `API ${res.status}`;
     try {
@@ -25,6 +32,25 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     throw new Error(errorMessage);
   }
   return res.json() as Promise<T>;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly body: unknown,
+  ) {
+    const record = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
+    const code = typeof record?.error === "string" ? record.error : undefined;
+    const message = typeof record?.message === "string" ? record.message : `Request failed (${status})`;
+    super(code ? `${code}: ${message}` : message);
+  }
+}
+
+export function operatorHeaders(ambulanceId: string): HeadersInit {
+  return {
+    "X-Role": "OPERATOR",
+    "X-Ambulance-Id": ambulanceId,
+  };
 }
 
 export type HealthResponse = {

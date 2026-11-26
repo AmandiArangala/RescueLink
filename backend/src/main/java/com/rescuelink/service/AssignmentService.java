@@ -2,6 +2,7 @@ package com.rescuelink.service;
 
 import com.rescuelink.dto.AssignmentDtos.AssignmentResponse;
 import com.rescuelink.dto.AssignmentDtos.CreateAssignmentRequest;
+import com.rescuelink.entity.Assignment.AssignmentStatus;
 
 import java.util.List;
 
@@ -24,4 +25,14 @@ public interface AssignmentService {
 
     /** Assignment history for one report, newest first. */
     List<AssignmentResponse> historyForReport(Long reportId);
+
+    /**
+     * Release a reservation whose operator declined or whose 30s response
+     * window elapsed (api-contract section 8, step 7). In one transaction the
+     * assignment becomes {@code outcome} ({@code DECLINED} or {@code TIMED_OUT}),
+     * the report returns to {@code PENDING} and the ambulance returns to
+     * {@code AT_HOSPITAL}. Called by Member 3 (operator decline) and Member 5
+     * (timeout job). Repeating it for an already-settled assignment is a no-op.
+     */
+    AssignmentResponse release(Long assignmentId, AssignmentStatus outcome);
 }

@@ -135,6 +135,62 @@ public class AssignmentServiceImpl implements AssignmentService {
     }
 
     @Override
+    @Transactional
+    public AssignmentResponse release(Long assignmentId, AssignmentStatus outcome) {
+        if (outcome != AssignmentStatus.DECLINED && outcome != AssignmentStatus.TIMED_OUT) {
+            throw new IllegalArgumentException(
+                    "Release outcome must be DECLINED or TIMED_OUT, was " + outcome);
+        }
+
+        Assignment assignment = assignmentRepository.findById(assignmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Assignment " + assignmentId + " not found"));
+
+        // Idempotent: a late or duplicate decline/timeout for an assignment that
+        // already settled changes nothing (api-contract section 8).
+        if (assignment.getStatus() != AssignmentStatus.AWAITING_RESPONSE) {
+            return AssignmentResponse.from(assignment);
+        }
+
+        Instant now = Instant.now();
+        String ambulanceId = assignment.getAmbulance().getId();
+        Long reportId = assignment.getReport().getId();
+
+        // Conditional release mirrors the reservation: free the ambulance only
+        // if it is still ASSIGNED. This clears the persistence context.
+        reservationRepository.release(
+                ambulanceId, AmbulanceStatus.AT_HOSPITAL, AmbulanceStatus.ASSIGNED, now);
+
+        // Reload entities after the clearing update to make managed changes.
+        EmergencyReport managedReport = reportRepository.findById(reportId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Report " + reportId + " not found"));
+        if (managedReport.getStatus() == ReportStatus.ASSIGNED) {
+            managedReport.setStatus(ReportStatus.PENDING);
+            reportRepository.save(managedReport);
+        }
+
+        Assignment managedAssignment = assignmentRepository.findById(assignmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Assignment " + assignmentId + " not found"));
+        managedAssignment.setStatus(outcome);
+        managedAssignment.setRespondedAt(now);
+        Assignment saved = assignmentRepository.save(managedAssignment);
+
+        Ambulance ambulance = ambulanceRepository.getReferenceById(ambulanceId);
+        statusHistory.recordTransition(
+                ambulance, saved, AmbulanceStatus.ASSIGNED, AmbulanceStatus.AT_HOSPITAL);
+
+        events.publishAssignmentUpdated(saved);
+        events.publishAlert(
+                outcome == AssignmentStatus.DECLINED ? "ASSIGNMENT_DECLINED" : "ASSIGNMENT_TIMED_OUT",
+                "Assignment " + assignmentId + " " + outcome + "; report " + reportId
+                        + " returned to PENDING");
+
+        return AssignmentResponse.from(saved);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<AssignmentResponse> list(boolean activeOnly) {
         return assignmentRepository.findAll().stream()

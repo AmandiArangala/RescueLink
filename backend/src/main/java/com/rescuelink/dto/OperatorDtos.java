@@ -3,6 +3,8 @@ package com.rescuelink.dto;
 import com.rescuelink.entity.Ambulance;
 import com.rescuelink.entity.Assignment;
 import com.rescuelink.entity.EmergencyReport;
+import com.rescuelink.entity.EmergencyType;
+import com.rescuelink.entity.ReportStatus;
 
 import java.time.Instant;
 
@@ -35,8 +37,8 @@ public final class OperatorDtos {
     }
 
     public record ReportResponse(
-            Long id, EmergencyReport.EmergencyType emergencyType, String locationText,
-            String description, String reporterPhone, EmergencyReport.ReportStatus status,
+            Long id, EmergencyType emergencyType, String locationText,
+            String description, String reporterPhone, ReportStatus status,
             Instant reportedAt) {
         public static ReportResponse from(EmergencyReport report) {
             return new ReportResponse(report.getId(), report.getEmergencyType(),

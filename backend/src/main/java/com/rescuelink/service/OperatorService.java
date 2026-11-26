@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.rescuelink.dto.OperatorDtos;
 import com.rescuelink.entity.Ambulance;
 import com.rescuelink.entity.Assignment;
-import com.rescuelink.entity.EmergencyReport;
+import com.rescuelink.entity.ReportStatus;
 import com.rescuelink.repository.AmbulanceRepository;
 import com.rescuelink.repository.AssignmentRepository;
 import com.rescuelink.tcpserver.TcpControlServer;
@@ -180,11 +180,11 @@ public class OperatorService {
             if ("ACCEPT".equals(decision)) {
                 assignment.setStatus(Assignment.AssignmentStatus.ACCEPTED);
                 ambulance.setStatus(Ambulance.AmbulanceStatus.ON_EMERGENCY);
-                assignment.getReport().setStatus(EmergencyReport.ReportStatus.IN_PROGRESS);
+                assignment.getReport().setStatus(ReportStatus.IN_PROGRESS);
             } else {
                 assignment.setStatus(Assignment.AssignmentStatus.DECLINED);
                 ambulance.setStatus(Ambulance.AmbulanceStatus.AT_HOSPITAL);
-                assignment.getReport().setStatus(EmergencyReport.ReportStatus.PENDING);
+                assignment.getReport().setStatus(ReportStatus.PENDING);
             }
             assignments.save(assignment);
         } else {

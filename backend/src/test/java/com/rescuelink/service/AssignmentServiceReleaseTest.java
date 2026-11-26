@@ -14,12 +14,12 @@ import com.rescuelink.repository.AssignmentReservationRepository;
 import com.rescuelink.repository.EmergencyReportRepository;
 import com.rescuelink.repository.StatusHistoryRepository;
 import com.rescuelink.service.AssignmentExceptions.ConflictException;
-import com.rescuelink.tls.AssignmentDeliveryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -52,7 +52,7 @@ class AssignmentServiceReleaseTest {
     @Mock
     private EmergencyReportRepository reportRepository;
     @Mock
-    private AssignmentDeliveryService deliveryService;
+    private ApplicationEventPublisher applicationEvents;
     @Mock
     private DispatchEventPublisher events;
     @Mock
@@ -64,7 +64,7 @@ class AssignmentServiceReleaseTest {
     void setUp() {
         service = new AssignmentServiceImpl(
                 assignmentRepository, reservationRepository, ambulanceRepository,
-                reportRepository, deliveryService, events,
+                reportRepository, applicationEvents, events,
                 new StatusHistoryService(statusHistoryRepository), 30);
     }
 

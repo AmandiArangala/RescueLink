@@ -34,15 +34,23 @@ public class AssignmentDeliveryService {
     }
 
     public void deliver(Assignment assignment) {
-        String json = buildPayload(assignment);
-        boolean delivered = tlsServer.deliver(json);
-        if (delivered) {
-            log.info("Assignment {} delivered to simulator over TLS", assignment.getId());
-        } else {
+        if (!attemptDelivery(assignment)) {
             events.publishAlert("DELIVERY_FAILED",
                     "Assignment " + assignment.getId()
                             + " could not be delivered to the simulator over TLS");
         }
+    }
+
+    /**
+     * One delivery attempt with no alert, so a caller (Member 5's delivery
+     * jobs) can retry and decide when to report a failure.
+     */
+    public boolean attemptDelivery(Assignment assignment) {
+        boolean delivered = tlsServer.deliver(buildPayload(assignment));
+        if (delivered) {
+            log.info("Assignment {} delivered to simulator over TLS", assignment.getId());
+        }
+        return delivered;
     }
 
     private String buildPayload(Assignment assignment) {

@@ -1,3 +1,5 @@
+import { eventStreamToken } from "@/lib/api";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080/api";
 
 const OPERATOR_EVENT_NAMES = [
@@ -11,7 +13,14 @@ export function subscribe<T>(
   onMessage: (data: T) => void,
   onReconnect?: () => void,
 ): () => void {
-  const source = new EventSource(`${API_URL}${path}`);
+  // EventSource cannot send an Authorization header, so the login token goes
+  // in the URL (the backend accepts ?access_token= for this stream only).
+  const token = eventStreamToken();
+  const separator = path.includes("?") ? "&" : "?";
+  const url = token
+    ? `${API_URL}${path}${separator}access_token=${encodeURIComponent(token)}`
+    : `${API_URL}${path}`;
+  const source = new EventSource(url);
   let hasOpened = false;
 
   const handleMessage = (event: MessageEvent<string>) => {

@@ -6,6 +6,7 @@ import {
   Ambulance,
   Building2,
   Lock,
+  LogIn,
   PhoneCall,
   Radio,
   Siren,
@@ -16,8 +17,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StatusBadge } from "@/components/status-badge";
 import { cn } from "@/lib/utils";
 import type { AmbulanceStatus } from "@/types";
-
-const AMBULANCES = ["AMB-01", "AMB-02", "AMB-03"] as const;
 
 const SAMPLE_FLEET: { id: string; name: string; status: AmbulanceStatus; reachable: boolean }[] = [
   { id: "AMB-01", name: "Ambulance unit 1", status: "AT_HOSPITAL", reachable: true },
@@ -131,7 +130,8 @@ export default function Home() {
         <div className="max-w-2xl">
           <h2 className="text-3xl font-semibold tracking-tight">Choose your role</h2>
           <p className="mt-2 text-muted-foreground">
-            Demo access only. Each view is separated by role, not by a real sign-in.
+            Anyone can report an emergency. Hospital staff and ambulance crews sign in with their
+            RescueLink account.
           </p>
         </div>
 
@@ -158,8 +158,12 @@ export default function Home() {
             audience="Hospital staff"
             text="Review incoming reports, assign available ambulances and monitor every mission."
           >
-            <Link href="/dispatcher" className={cn(buttonVariants({ size: "lg" }), "w-full")}>
-              Open dashboard
+            <Link
+              href="/login?next=/dispatcher"
+              className={cn(buttonVariants({ size: "lg" }), "w-full")}
+            >
+              <LogIn aria-hidden />
+              Dispatcher sign in
             </Link>
           </RoleCard>
 
@@ -168,19 +172,15 @@ export default function Home() {
             iconClass="bg-secondary text-primary"
             title="Ambulance operator"
             audience="Ambulance crew"
-            text="Accept or decline assignments and update mission status. Pick your vehicle:"
+            text="Accept or decline assignments and update mission status. Your account opens your own vehicle."
           >
-            <div className="grid grid-cols-3 gap-2">
-              {AMBULANCES.map((id) => (
-                <Link
-                  key={id}
-                  href={`/operator?ambulance=${id}`}
-                  className={buttonVariants({ variant: "secondary", size: "lg" })}
-                >
-                  {id}
-                </Link>
-              ))}
-            </div>
+            <Link
+              href="/login?next=/operator"
+              className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "w-full")}
+            >
+              <LogIn aria-hidden />
+              Operator sign in
+            </Link>
           </RoleCard>
         </div>
         </div>

@@ -1,7 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Ambulance,
   Check,
@@ -17,32 +16,34 @@ import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ApiError, apiFetch, operatorHeaders } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { subscribe } from "@/lib/events";
+import { useSession } from "@/lib/session";
 import type {
   ActionResponse,
   AmbulanceStatus,
   OperatorCurrentResponse,
 } from "@/types";
 
-const AMBULANCES = ["AMB-01", "AMB-02", "AMB-03"] as const;
-
 export default function OperatorPage() {
+  // The ambulance comes from the operator's login (src/proxy.ts keeps other
+  // roles and signed-out visitors away from this page).
+  const session = useSession();
+  if (!session || session.role !== "OPERATOR" || !session.ambulanceId) {
+    return <div className="mx-auto max-w-6xl px-4 py-10">Loading operator console...</div>;
+  }
+  // Keyed by ambulance so a different operator signing in never sees the
+  // previous unit's data (Next.js keeps page state between visits).
   return (
-    <Suspense fallback={<div className="mx-auto max-w-6xl px-4 py-10">Loading operator console...</div>}>
-      <OperatorDashboard />
-    </Suspense>
+    <OperatorDashboard
+      key={session.ambulanceId}
+      ambulanceId={session.ambulanceId}
+      crewName={session.displayName}
+    />
   );
 }
 
-function OperatorDashboard() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const selectedFromUrl = searchParams.get("ambulance");
-  const ambulanceId =
-    selectedFromUrl && AMBULANCES.includes(selectedFromUrl as (typeof AMBULANCES)[number])
-      ? selectedFromUrl
-      : "AMB-01";
+function OperatorDashboard({ ambulanceId, crewName }: { ambulanceId: string; crewName: string }) {
   const [current, setCurrent] = useState<OperatorCurrentResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -60,7 +61,7 @@ function OperatorDashboard() {
     try {
       const data = await apiFetch<OperatorCurrentResponse>(
         `/operator/${encodeURIComponent(ambulanceId)}/current`,
-        { headers: operatorHeaders(ambulanceId), cache: "no-store" },
+        { cache: "no-store" },
       );
       setCurrent(data);
     } catch (caught) {
@@ -113,12 +114,6 @@ function OperatorDashboard() {
     };
   }, [assignment?.responseDeadline]);
 
-  const selectAmbulance = (id: string) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("ambulance", id);
-    router.replace(`${url.pathname}${url.search}`);
-  };
-
   async function sendDecision(decision: "ACCEPT" | "DECLINE") {
     if (!assignment) return;
     setSubmitting(true);
@@ -127,7 +122,6 @@ function OperatorDashboard() {
     try {
       await apiFetch<ActionResponse>(`/operator/${encodeURIComponent(ambulanceId)}/decision`, {
         method: "POST",
-        headers: operatorHeaders(ambulanceId),
         body: JSON.stringify({ assignmentId: assignment.id, decision }),
       });
       window.setTimeout(() => {
@@ -148,7 +142,6 @@ function OperatorDashboard() {
     try {
       await apiFetch<ActionResponse>(`/operator/${encodeURIComponent(ambulanceId)}/status`, {
         method: "POST",
-        headers: operatorHeaders(ambulanceId),
         body: JSON.stringify({ action }),
       });
     } catch (caught) {
@@ -193,21 +186,14 @@ function OperatorDashboard() {
       />
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 rounded-lg border bg-card p-1.5">
-          {AMBULANCES.map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => selectAmbulance(id)}
-              className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
-                ambulanceId === id
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
-            >
-              {id}
-            </button>
-          ))}
+        <div className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2">
+          <span className="flex size-9 items-center justify-center rounded-md bg-secondary text-primary">
+            <Ambulance className="size-4.5" aria-hidden />
+          </span>
+          <div>
+            <p className="text-sm font-semibold">{ambulanceId}</p>
+            <p className="text-xs text-muted-foreground">{crewName || "Signed-in crew"}</p>
+          </div>
         </div>
         {ambulance && (
           <div className="flex items-center gap-2">

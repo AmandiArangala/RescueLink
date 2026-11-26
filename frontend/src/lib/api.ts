@@ -4,13 +4,21 @@ import type {
   FormOptionsResponse,
   ReportStatus,
 } from "@/types";
+import { clearSession, readSession, SESSION_EXPIRED_EVENT } from "@/lib/session";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080/api";
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  // Staff requests carry the login token; the backend derives role and
+  // ambulance from it (client-sent X-Role headers are ignored).
+  const session = readSession();
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
+    headers: {
+      "Content-Type": "application/json",
+      ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
+      ...init?.headers,
+    },
   });
   if (!res.ok) {
     let body: unknown;
@@ -19,19 +27,21 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     } catch {
       body = await res.text();
     }
-    throw new ApiError(res.status, body);
-    const errorBody = await res.text();
-    let errorMessage = `API ${res.status}`;
-    try {
-      const parsed = JSON.parse(errorBody);
-      if (parsed.message) errorMessage = parsed.message;
-      else if (parsed.error) errorMessage = parsed.error;
-    } catch {
-      if (errorBody) errorMessage = errorBody;
+    if (res.status === 401 && session) {
+      // Token expired or revoked: sign out; AccountNav sends the user to /login.
+      clearSession();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      }
     }
-    throw new Error(errorMessage);
+    throw new ApiError(res.status, body);
   }
   return res.json() as Promise<T>;
+}
+
+/** Token for the SSE stream URL (EventSource cannot send headers). */
+export function eventStreamToken(): string | null {
+  return readSession()?.token ?? null;
 }
 
 export class ApiError extends Error {
@@ -44,13 +54,6 @@ export class ApiError extends Error {
     const message = typeof record?.message === "string" ? record.message : `Request failed (${status})`;
     super(code ? `${code}: ${message}` : message);
   }
-}
-
-export function operatorHeaders(ambulanceId: string): HeadersInit {
-  return {
-    "X-Role": "OPERATOR",
-    "X-Ambulance-Id": ambulanceId,
-  };
 }
 
 export type HealthResponse = {

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rescuelink.event.ActionConfirmedEvent;
 import com.rescuelink.event.AmbulanceRegisteredEvent;
 import com.rescuelink.event.AssignmentDeliveredEvent;
+import com.rescuelink.event.SimulatorReplyEvent;
 import java.nio.channels.SocketChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,7 +77,16 @@ public class TcpMessageDispatcher {
             switch (type) {
                 case "HELLO" -> handleHello(channel, attachment, rootNode);
                 case "DELIVERED" -> handleDelivered(channel, attachment, rootNode);
-                case "CONFIRM" -> handleConfirm(channel, attachment, rootNode);
+                case "CONFIRM" -> {
+                    handleConfirm(channel, attachment, rootNode);
+                    publishReply(attachment, rootNode);
+                }
+                case "REJECT" -> {
+                    attachment.updateActivity();
+                    publishReply(attachment, rootNode);
+                    log.info("Simulator rejected action [{}]: {}",
+                            rootNode.path("actionId").asText(null), rootNode.path("reason").asText(null));
+                }
                 default -> log.warn("Unknown TCP message type '{}' received: {}", type, rawJson);
             }
         } catch (Exception e) {
@@ -166,6 +176,21 @@ public class TcpMessageDispatcher {
         }
 
         log.info("Processed CONFIRM ACK for action [{}] with status [{}] (ambulance: {})", actionId, status, ambulanceId);
+    }
+
+    /**
+     * Hand the whole CONFIRM/REJECT message to whoever is waiting on its
+     * actionId (the operator flow, via {@link TcpControlServer}).
+     */
+    private void publishReply(ConnectionAttachment attachment, JsonNode rootNode) {
+        if (eventPublisher == null || !rootNode.hasNonNull("actionId")) {
+            return;
+        }
+        String ambulanceId = rootNode.hasNonNull("ambulanceId")
+                ? rootNode.get("ambulanceId").asText().trim()
+                : attachment.getAmbulanceId();
+        eventPublisher.publishEvent(new SimulatorReplyEvent(
+                rootNode.get("actionId").asText().trim(), ambulanceId, rootNode));
     }
 
     public ObjectMapper getObjectMapper() {

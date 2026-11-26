@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rescuelink.event.ActionConfirmedEvent;
 import com.rescuelink.event.AmbulanceRegisteredEvent;
 import com.rescuelink.event.AssignmentDeliveredEvent;
+import com.rescuelink.event.SimulatorReplyEvent;
 import java.nio.channels.SocketChannel;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -204,5 +205,28 @@ class TcpMessageDispatcherTests {
         realDispatcher.dispatch(channel, attachment, json);
 
         verify(eventPublisher).publishEvent(new ActionConfirmedEvent("ACT-202", "MISSION_COMPLETED", null, "AMB-02"));
+    }
+
+    @Test
+    void realDispatcher_confirm_shouldPublishFullReplyForOperatorFlow() throws Exception {
+        TcpMessageDispatcher realDispatcher = new TcpMessageDispatcher(objectMapper, registry, eventPublisher);
+
+        String json = "{\"type\":\"CONFIRM\",\"actionId\":\"ACT-303\",\"decision\":\"ACCEPT\",\"ambulanceId\":\"AMB-01\"}";
+        realDispatcher.dispatch(channel, attachment, json);
+
+        verify(eventPublisher).publishEvent(
+                new SimulatorReplyEvent("ACT-303", "AMB-01", objectMapper.readTree(json)));
+    }
+
+    @Test
+    void realDispatcher_reject_shouldPublishReplyWithAttachmentAmbulanceId() throws Exception {
+        attachment.setAmbulanceId("AMB-03");
+        TcpMessageDispatcher realDispatcher = new TcpMessageDispatcher(objectMapper, registry, eventPublisher);
+
+        String json = "{\"type\":\"REJECT\",\"actionId\":\"ACT-404\",\"reason\":\"INVALID_STATE\"}";
+        realDispatcher.dispatch(channel, attachment, json);
+
+        verify(eventPublisher).publishEvent(
+                new SimulatorReplyEvent("ACT-404", "AMB-03", objectMapper.readTree(json)));
     }
 }

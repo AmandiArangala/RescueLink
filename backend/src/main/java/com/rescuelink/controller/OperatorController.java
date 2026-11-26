@@ -61,10 +61,19 @@ public class OperatorController {
     @GetMapping(path = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter events(
             @RequestParam("role") String role,
-            @RequestParam(value = "ambulanceId", required = false) String ambulanceId) {
+            @RequestParam(value = "ambulanceId", required = false) String ambulanceId,
+            @RequestHeader(value = "X-Role", required = false) String signedInRole,
+            @RequestHeader(value = "X-Ambulance-Id", required = false) String signedInAmbulanceId) {
+        // X-Role / X-Ambulance-Id come from the verified login (RoleHeaderBridgeFilter),
+        // so a user can only open the stream for their own role and ambulance.
         if (!"OPERATOR".equals(role) && !"DISPATCHER".equals(role)) {
             throw new OperatorExceptions.ApiException(HttpStatus.FORBIDDEN,
                     "FORBIDDEN_ROLE", "A valid SSE role is required");
+        }
+        if (!role.equals(signedInRole)
+                || ("OPERATOR".equals(role) && (ambulanceId == null || !ambulanceId.equals(signedInAmbulanceId)))) {
+            throw new OperatorExceptions.ApiException(HttpStatus.FORBIDDEN,
+                    "FORBIDDEN_ROLE", "You can only subscribe to your own events");
         }
         return events.subscribe(role, ambulanceId);
     }

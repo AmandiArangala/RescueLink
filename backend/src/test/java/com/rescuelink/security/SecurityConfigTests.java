@@ -4,6 +4,7 @@ import com.rescuelink.controller.AmbulanceController;
 import com.rescuelink.controller.AuthController;
 import com.rescuelink.controller.OperatorController;
 import com.rescuelink.controller.SimulatorNetworkController;
+import com.rescuelink.controller.SseTestController;
 import com.rescuelink.network.SimulatorEndpointResolver;
 import com.rescuelink.dto.OperatorDtos;
 import com.rescuelink.entity.AppUser;
@@ -37,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * operator-owns-ambulance rule, and that client-sent role headers are ignored.
  */
 @WebMvcTest(controllers = {AuthController.class, AmbulanceController.class, OperatorController.class,
-        SimulatorNetworkController.class})
+        SimulatorNetworkController.class, SseTestController.class})
 @Import({SecurityConfig.class, JwtTokenService.class, AuthProperties.class})
 class SecurityConfigTests {
 
@@ -96,6 +97,12 @@ class SecurityConfigTests {
         mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"nobody\",\"password\":\"right\"}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void footerSseTestStreamIsPublic() throws Exception {
+        mockMvc.perform(get("/events/test"))
+                .andExpect(status().isOk());
     }
 
     @Test

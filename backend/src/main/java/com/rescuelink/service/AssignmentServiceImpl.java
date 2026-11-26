@@ -111,26 +111,29 @@ public class AssignmentServiceImpl implements AssignmentService {
         statusHistory.recordTransition(
                 ambulance, saved, AmbulanceStatus.AT_HOSPITAL, AmbulanceStatus.ASSIGNED);
 
-        events.publishAssignmentUpdated(saved);
-        deliverAfterCommit(saved);
+        afterCommit(() -> {
+            events.publishAssignmentUpdated(saved);
+            deliveryService.deliver(saved);
+        });
 
         return AssignmentResponse.from(saved);
     }
 
     /**
-     * Schedule TLS delivery once the surrounding transaction commits. If there is
-     * no active transaction (e.g. in a unit test) deliver immediately.
+     * Run {@code action} once the surrounding transaction commits, so listeners
+     * (SSE, TLS delivery) never see a change that later rolls back. If there is
+     * no active transaction (e.g. in a unit test) run it immediately.
      */
-    private void deliverAfterCommit(Assignment assignment) {
+    private void afterCommit(Runnable action) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    deliveryService.deliver(assignment);
+                    action.run();
                 }
             });
         } else {
-            deliveryService.deliver(assignment);
+            action.run();
         }
     }
 
@@ -153,39 +156,70 @@ public class AssignmentServiceImpl implements AssignmentService {
         }
 
         Instant now = Instant.now();
+        Instant deadline = assignment.getResponseDeadline();
+        if (deadline != null) {
+            if (outcome == AssignmentStatus.TIMED_OUT && now.isBefore(deadline)) {
+                throw new ConflictException("RESPONSE_WINDOW_OPEN",
+                        "Assignment " + assignmentId + " is still inside its response window");
+            }
+            if (outcome == AssignmentStatus.DECLINED && now.isAfter(deadline)) {
+                throw new ConflictException("RESPONSE_DEADLINE_PASSED",
+                        "The response deadline for assignment " + assignmentId + " has passed");
+            }
+        }
+
         String ambulanceId = assignment.getAmbulance().getId();
         Long reportId = assignment.getReport().getId();
 
-        // Conditional release mirrors the reservation: free the ambulance only
-        // if it is still ASSIGNED. This clears the persistence context.
-        reservationRepository.release(
-                ambulanceId, AmbulanceStatus.AT_HOSPITAL, AmbulanceStatus.ASSIGNED, now);
+        // Claim the assignment with a conditional update. If a concurrent
+        // decline, timeout or accept settled it first, back off without
+        // touching the ambulance or report.
+        int settled = reservationRepository.settle(
+                assignmentId, outcome, AssignmentStatus.AWAITING_RESPONSE, now);
+        if (settled != 1) {
+            return AssignmentResponse.from(assignmentRepository.findById(assignmentId)
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Assignment " + assignmentId + " not found")));
+        }
 
-        // Reload entities after the clearing update to make managed changes.
+        // Conditional release mirrors the reservation: free the ambulance only
+        // if it is still ASSIGNED.
+        boolean ambulanceFreed = reservationRepository.release(
+                ambulanceId, AmbulanceStatus.AT_HOSPITAL, AmbulanceStatus.ASSIGNED, now) == 1;
+
+        // The updates above cleared the persistence context; reload to modify.
         EmergencyReport managedReport = reportRepository.findById(reportId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Report " + reportId + " not found"));
-        if (managedReport.getStatus() == ReportStatus.ASSIGNED) {
+        boolean reportReturned = managedReport.getStatus() == ReportStatus.ASSIGNED;
+        if (reportReturned) {
             managedReport.setStatus(ReportStatus.PENDING);
             reportRepository.save(managedReport);
         }
 
-        Assignment managedAssignment = assignmentRepository.findById(assignmentId)
+        Assignment saved = assignmentRepository.findById(assignmentId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Assignment " + assignmentId + " not found"));
-        managedAssignment.setStatus(outcome);
-        managedAssignment.setRespondedAt(now);
-        Assignment saved = assignmentRepository.save(managedAssignment);
 
-        Ambulance ambulance = ambulanceRepository.getReferenceById(ambulanceId);
-        statusHistory.recordTransition(
-                ambulance, saved, AmbulanceStatus.ASSIGNED, AmbulanceStatus.AT_HOSPITAL);
+        // Only record the ASSIGNED -> AT_HOSPITAL transition if it happened.
+        if (ambulanceFreed) {
+            Ambulance ambulance = ambulanceRepository.getReferenceById(ambulanceId);
+            statusHistory.recordTransition(
+                    ambulance, saved, AmbulanceStatus.ASSIGNED, AmbulanceStatus.AT_HOSPITAL);
+        }
 
-        events.publishAssignmentUpdated(saved);
-        events.publishAlert(
-                outcome == AssignmentStatus.DECLINED ? "ASSIGNMENT_DECLINED" : "ASSIGNMENT_TIMED_OUT",
-                "Assignment " + assignmentId + " " + outcome + "; report " + reportId
-                        + " returned to PENDING");
+        StringBuilder message = new StringBuilder("Assignment ")
+                .append(assignmentId).append(' ').append(outcome).append("; report ").append(reportId)
+                .append(reportReturned ? " returned to PENDING" : " left " + managedReport.getStatus());
+        if (!ambulanceFreed) {
+            message.append("; ambulance ").append(ambulanceId).append(" was no longer ASSIGNED");
+        }
+        String alertCode = outcome == AssignmentStatus.DECLINED
+                ? "ASSIGNMENT_DECLINED" : "ASSIGNMENT_TIMED_OUT";
+        afterCommit(() -> {
+            events.publishAssignmentUpdated(saved);
+            events.publishAlert(alertCode, message.toString());
+        });
 
         return AssignmentResponse.from(saved);
     }

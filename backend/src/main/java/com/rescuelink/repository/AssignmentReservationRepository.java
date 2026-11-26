@@ -2,6 +2,7 @@ package com.rescuelink.repository;
 
 import com.rescuelink.entity.Ambulance;
 import com.rescuelink.entity.Ambulance.AmbulanceStatus;
+import com.rescuelink.entity.Assignment.AssignmentStatus;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -55,4 +56,22 @@ public interface AssignmentReservationRepository extends Repository<Ambulance, S
                 @Param("atHospital") AmbulanceStatus atHospital,
                 @Param("assigned") AmbulanceStatus assigned,
                 @Param("now") Instant now);
+
+    /**
+     * Settle an assignment that is still {@code AWAITING_RESPONSE}. Like
+     * {@link #reserve}, this is a single conditional UPDATE: when a decline, a
+     * timeout or an accept race for the same assignment, exactly one of them
+     * changes the row, and every other caller sees {@code 0} and backs off.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Assignment a
+               SET a.status = :outcome, a.respondedAt = :now
+             WHERE a.id = :id
+               AND a.status = :awaiting
+            """)
+    int settle(@Param("id") Long assignmentId,
+               @Param("outcome") AssignmentStatus outcome,
+               @Param("awaiting") AssignmentStatus awaiting,
+               @Param("now") Instant now);
 }

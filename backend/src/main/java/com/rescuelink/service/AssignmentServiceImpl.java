@@ -2,6 +2,7 @@ package com.rescuelink.service;
 
 import com.rescuelink.dto.AssignmentDtos.AssignmentResponse;
 import com.rescuelink.dto.AssignmentDtos.CreateAssignmentRequest;
+import com.rescuelink.entity.Ambulance;
 import com.rescuelink.entity.Ambulance.AmbulanceStatus;
 import com.rescuelink.entity.Assignment;
 import com.rescuelink.entity.Assignment.AssignmentStatus;
@@ -47,6 +48,7 @@ public class AssignmentServiceImpl implements AssignmentService {
     private final EmergencyReportRepository reportRepository;
     private final AssignmentDeliveryService deliveryService;
     private final DispatchEventPublisher events;
+    private final StatusHistoryService statusHistory;
     private final int responseTimeoutSeconds;
 
     public AssignmentServiceImpl(AssignmentRepository assignmentRepository,
@@ -55,6 +57,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                                  EmergencyReportRepository reportRepository,
                                  AssignmentDeliveryService deliveryService,
                                  DispatchEventPublisher events,
+                                 StatusHistoryService statusHistory,
                                  @Value("${rescuelink.assignment.response-timeout-seconds:30}")
                                  int responseTimeoutSeconds) {
         this.assignmentRepository = assignmentRepository;
@@ -63,6 +66,7 @@ public class AssignmentServiceImpl implements AssignmentService {
         this.reportRepository = reportRepository;
         this.deliveryService = deliveryService;
         this.events = events;
+        this.statusHistory = statusHistory;
         this.responseTimeoutSeconds = responseTimeoutSeconds;
     }
 
@@ -94,13 +98,18 @@ public class AssignmentServiceImpl implements AssignmentService {
         managedReport.setStatus(ReportStatus.ASSIGNED);
         reportRepository.save(managedReport);
 
+        Ambulance ambulance = ambulanceRepository.getReferenceById(request.ambulanceId());
         Assignment assignment = new Assignment();
         assignment.setReport(managedReport);
-        assignment.setAmbulance(ambulanceRepository.getReferenceById(request.ambulanceId()));
+        assignment.setAmbulance(ambulance);
         assignment.setStatus(AssignmentStatus.AWAITING_RESPONSE);
         assignment.setAssignedAt(now);
         assignment.setResponseDeadline(now.plusSeconds(responseTimeoutSeconds));
         Assignment saved = assignmentRepository.save(assignment);
+
+        // Record the reservation transition (AT_HOSPITAL -> ASSIGNED) for the audit trail.
+        statusHistory.recordTransition(
+                ambulance, saved, AmbulanceStatus.AT_HOSPITAL, AmbulanceStatus.ASSIGNED);
 
         events.publishAssignmentUpdated(saved);
         deliverAfterCommit(saved);

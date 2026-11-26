@@ -25,6 +25,8 @@ import java.time.Instant;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -224,6 +226,34 @@ class AssignmentServiceReleaseTest {
 
         assertEquals("RESPONSE_DEADLINE_PASSED", error.getCode());
         verify(reservationRepository, never()).settle(any(), any(), any(), any());
+    }
+
+    @Test
+    void acceptMovesAmbulanceOnEmergencyAndReportInProgress() {
+        Assignment assignment = awaitingAssignment();
+        settleSucceeds(assignment);
+        when(assignmentRepository.findById(7L)).thenReturn(Optional.of(assignment));
+
+        boolean won = service.accept(7L);
+
+        assertTrue(won);
+        assertEquals(AssignmentStatus.ACCEPTED, assignment.getStatus());
+        assertEquals(AmbulanceStatus.ON_EMERGENCY, assignment.getAmbulance().getStatus());
+        assertEquals(ReportStatus.IN_PROGRESS, assignment.getReport().getStatus());
+        verify(statusHistoryRepository).save(any());
+        verify(events).publishAssignmentUpdated(assignment);
+    }
+
+    @Test
+    void acceptThatLosesTheRaceChangesNothing() {
+        when(reservationRepository.settle(eq(7L), eq(AssignmentStatus.ACCEPTED), any(), any())).thenReturn(0);
+
+        boolean won = service.accept(7L);
+
+        assertFalse(won);
+        verify(ambulanceRepository, never()).save(any());
+        verify(reportRepository, never()).save(any());
+        verify(events, never()).publishAssignmentUpdated(any());
     }
 
     @Test

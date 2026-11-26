@@ -35,4 +35,13 @@ public interface AssignmentService {
      * (timeout job). Repeating it for an already-settled assignment is a no-op.
      */
     AssignmentResponse release(Long assignmentId, AssignmentStatus outcome);
+
+    /**
+     * Apply an operator accept that the simulator confirmed: the assignment
+     * becomes {@code ACCEPTED}, the ambulance {@code ON_EMERGENCY} and the
+     * report {@code IN_PROGRESS}. Uses the same conditional claim as
+     * {@link #release}, so an accept that loses a race with a decline or
+     * timeout changes nothing. Returns whether this call won.
+     */
+    boolean accept(Long assignmentId);
 }

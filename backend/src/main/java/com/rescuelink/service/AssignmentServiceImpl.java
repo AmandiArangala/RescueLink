@@ -225,6 +225,38 @@ public class AssignmentServiceImpl implements AssignmentService {
     }
 
     @Override
+    @Transactional
+    public boolean accept(Long assignmentId) {
+        Instant now = Instant.now();
+        int settled = reservationRepository.settle(
+                assignmentId, AssignmentStatus.ACCEPTED, AssignmentStatus.AWAITING_RESPONSE, now);
+        if (settled != 1) {
+            // Already declined, timed out or accepted by a concurrent call.
+            return false;
+        }
+
+        // The conditional update cleared the persistence context; reload.
+        Assignment saved = assignmentRepository.findById(assignmentId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Assignment " + assignmentId + " not found"));
+
+        Ambulance ambulance = saved.getAmbulance();
+        AmbulanceStatus previous = ambulance.getStatus();
+        ambulance.setStatus(AmbulanceStatus.ON_EMERGENCY);
+        ambulanceRepository.save(ambulance);
+        statusHistory.recordTransition(ambulance, saved, previous, AmbulanceStatus.ON_EMERGENCY);
+
+        EmergencyReport report = saved.getReport();
+        if (report.getStatus() == ReportStatus.ASSIGNED) {
+            report.setStatus(ReportStatus.IN_PROGRESS);
+            reportRepository.save(report);
+        }
+
+        afterCommit(() -> events.publishAssignmentUpdated(saved));
+        return true;
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<AssignmentResponse> list(boolean activeOnly) {
         return assignmentRepository.findAll().stream()

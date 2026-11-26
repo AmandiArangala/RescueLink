@@ -21,6 +21,7 @@ const label = (value: unknown): string =>
 
 /** Alert codes from the backend (dispatcher: `code`; operator: `error`). */
 const ALERTS: Record<string, { tone: NotificationTone; title: string }> = {
+  ASSIGNMENT_DELIVERED: { tone: "success", title: "Assignment delivered" },
   ASSIGNMENT_DECLINED: { tone: "warning", title: "Assignment declined" },
   ASSIGNMENT_TIMED_OUT: { tone: "warning", title: "No response in 30 seconds" },
   DELIVERY_FAILED: { tone: "critical", title: "Assignment not delivered" },

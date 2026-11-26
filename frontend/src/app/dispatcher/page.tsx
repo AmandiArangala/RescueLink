@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { FleetMonitoringPanel } from "@/components/fleet-monitoring-panel";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -250,6 +251,8 @@ export default function DispatcherPage() {
           ))}
         </CardContent>
       </Card>
+
+      <FleetMonitoringPanel className="mt-8" />
     </div>
   );
 }

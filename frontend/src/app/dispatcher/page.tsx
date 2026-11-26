@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { FleetMonitoringPanel } from "@/components/fleet-monitoring-panel";
+import { LiveNotifications } from "@/components/live-notifications";
+import { SimulatorNetworkPanel } from "@/components/simulator-network-panel";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +28,7 @@ import {
 } from "@/lib/dispatch";
 
 const REFRESH_MS = 4000;
+const DISPATCHER_STREAM = "/events?role=DISPATCHER";
 
 export default function DispatcherPage() {
   const [reports, setReports] = useState<PendingReport[]>([]);
@@ -83,8 +86,13 @@ export default function DispatcherPage() {
       if (!cancelled) void refresh();
     });
     const interval = setInterval(() => void refresh(), REFRESH_MS);
-    // Live updates (Member 5's SSE). Any relevant event triggers a reload.
-    const unsubscribe = subscribe("/events?role=DISPATCHER", () => void refresh());
+    // Live updates (Member 5's SSE). Any event triggers a reload, and so does
+    // reconnecting, to catch anything missed while the stream was down.
+    const unsubscribe = subscribe(
+      DISPATCHER_STREAM,
+      () => void refresh(),
+      () => void refresh(),
+    );
     return () => {
       cancelled = true;
       clearInterval(interval);
@@ -275,6 +283,8 @@ export default function DispatcherPage() {
       </Card>
 
       <FleetMonitoringPanel className="mt-8" />
+      <SimulatorNetworkPanel className="mt-8" />
+      <LiveNotifications stream={DISPATCHER_STREAM} role="DISPATCHER" />
     </div>
   );
 }

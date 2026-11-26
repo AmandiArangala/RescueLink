@@ -11,6 +11,7 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
+import { LiveNotifications } from "@/components/live-notifications";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +25,10 @@ import type {
   AmbulanceStatus,
   OperatorCurrentResponse,
 } from "@/types";
+
+/** This ambulance's live stream (shared by the dashboard and its notifications). */
+const operatorStream = (ambulanceId: string) =>
+  `/events?role=OPERATOR&ambulanceId=${encodeURIComponent(ambulanceId)}`;
 
 export default function OperatorPage() {
   // The ambulance comes from the operator's login (src/proxy.ts keeps other
@@ -86,7 +91,7 @@ function OperatorDashboard({ ambulanceId, crewName }: { ambulanceId: string; cre
 
   useEffect(() => {
     return subscribe(
-      `/events?role=OPERATOR&ambulanceId=${encodeURIComponent(ambulanceId)}`,
+      operatorStream(ambulanceId),
       () => {
         setWaiting("");
         void loadCurrent();
@@ -323,6 +328,8 @@ function OperatorDashboard({ ambulanceId, crewName }: { ambulanceId: string; cre
           </CardContent>
         </Card>
       </div>
+
+      <LiveNotifications stream={operatorStream(ambulanceId)} role="OPERATOR" />
     </div>
   );
 }

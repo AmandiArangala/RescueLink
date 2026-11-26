@@ -20,9 +20,8 @@ import {
   type FleetAmbulance,
   type StatusHistoryEntry,
 } from "@/lib/fleet";
+import { eventStreamUrl } from "@/lib/events";
 import { cn } from "@/lib/utils";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080/api";
 const FALLBACK_POLL_MS = 5000;
 
 function formatTimestamp(iso?: string | null): string {
@@ -110,7 +109,7 @@ export function FleetMonitoringPanel({ className }: { className?: string }) {
 
   // Live SSE subscription (Member 5); falls back to 5s REST polling when disconnected.
   useEffect(() => {
-    const source = new EventSource(`${API_URL}/events?role=DISPATCHER`);
+    const source = new EventSource(eventStreamUrl("/events?role=DISPATCHER"));
 
     const handleAmbulanceUpdated = () => {
       void loadFleet();

@@ -3,6 +3,7 @@ package com.rescuelink.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.rescuelink.dto.AmbulanceDtos;
 import com.rescuelink.dto.OperatorDtos;
 import com.rescuelink.entity.Ambulance;
 import com.rescuelink.entity.Assignment;
@@ -231,6 +232,8 @@ public class OperatorService {
                 notFound("Ambulance not found"));
         events.publish("OPERATOR", ambulanceId, "ambulance.updated",
                 OperatorDtos.AmbulanceResponse.from(ambulance));
+        // Dispatchers track the fleet too (e.g. RETURNING after mission completed).
+        events.toDispatchers("ambulance.updated", AmbulanceDtos.AmbulanceResponse.from(ambulance));
         events.publish("OPERATOR", ambulanceId, "assignment.updated",
                 java.util.Map.of("actionId", actionId, "ambulanceId", ambulanceId));
     }

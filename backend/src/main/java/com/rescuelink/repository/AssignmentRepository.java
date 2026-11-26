@@ -13,4 +13,7 @@ public interface AssignmentRepository extends JpaRepository<Assignment, Long> {
 
     /** All assignments in {@code status}, e.g. those still awaiting a response. */
     List<Assignment> findByStatus(AssignmentStatus status);
+
+    /** Returns true if the given report has an assignment in {@code status}. */
+    boolean existsByReportIdAndStatus(Long reportId, AssignmentStatus status);
 }

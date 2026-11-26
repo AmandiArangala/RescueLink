@@ -10,8 +10,13 @@ import org.springframework.stereotype.Component;
  * {@code rescuelink.tls.port}, {@code rescuelink.tls.keystore-path},
  * {@code rescuelink.tls.keystore-password}. The shared properties file sets the
  * keystore path/password to the {@code TLS_KEYSTORE_*} env vars which are empty
- * by default, so blank values fall back to the committed development keystore
+ * by default, so blank values fall back to the local development keystore
  * ({@code backend/certs/rescuelink-tls.p12}, password {@code changeit}).</p>
+ *
+ * <p>That keystore is <strong>not</strong> committed - keys stay out of version
+ * control. Generate it once with {@code certs/generate-keystore.{sh,cmd}} (see
+ * {@code certs/README.md}). If it is absent the server logs and disables secure
+ * delivery instead of failing to boot.</p>
  */
 @Component
 public class TlsProperties {

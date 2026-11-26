@@ -35,3 +35,8 @@ build/
 ### Env ###
 .env
 !.env.example
+
+### TLS keystores (Member 2 - keys stay out of version control) ###
+# Generate locally with certs/generate-keystore.{sh,cmd}
+certs/*.p12
+certs/*.jks

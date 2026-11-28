@@ -46,7 +46,7 @@ public class AssignmentDeliveryService {
      * jobs) can retry and decide when to report a failure.
      */
     public boolean attemptDelivery(Assignment assignment) {
-        boolean delivered = tlsServer.deliver(buildPayload(assignment));
+        boolean delivered = tlsServer.deliver(assignment.getAmbulance().getId(), buildPayload(assignment));
         if (delivered) {
             log.info("Assignment {} delivered to simulator over TLS", assignment.getId());
         }

@@ -17,11 +17,14 @@ import {
 import { cn } from "@/lib/utils";
 import { subscribe } from "@/lib/events";
 import {
+  cancelReport,
   createAssignment,
   getAmbulances,
   getAssignments,
+  getInProgressReports,
   getPendingReports,
   isAssignable,
+  resolveReport,
   type Ambulance,
   type Assignment,
   type PendingReport,
@@ -34,18 +37,25 @@ export default function DispatcherPage() {
   const [reports, setReports] = useState<PendingReport[]>([]);
   const [ambulances, setAmbulances] = useState<Ambulance[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [incidents, setIncidents] = useState<PendingReport[]>([]);
 
   const [selectedReportId, setSelectedReportId] = useState<number | null>(null);
   const [selectedAmbulanceId, setSelectedAmbulanceId] = useState<string | null>(null);
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
+  const [closingId, setClosingId] = useState<number | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [reportsResult, ambulancesResult, assignmentsResult] =
-      await Promise.allSettled([getPendingReports(), getAmbulances(), getAssignments(true)]);
+    const [reportsResult, ambulancesResult, assignmentsResult, incidentsResult] =
+      await Promise.allSettled([
+        getPendingReports(),
+        getAmbulances(),
+        getAssignments(true),
+        getInProgressReports(),
+      ]);
 
     // Drop a selection the new data no longer offers, so it cannot silently
     // come back (e.g. when a declined report returns to PENDING later).
@@ -67,14 +77,37 @@ export default function DispatcherPage() {
       );
     }
     if (assignmentsResult.status === "fulfilled") setAssignments(assignmentsResult.value);
+    if (incidentsResult.status === "fulfilled") setIncidents(incidentsResult.value);
 
-    const failed = [reportsResult, ambulancesResult, assignmentsResult].some(
+    const failed = [reportsResult, ambulancesResult, assignmentsResult, incidentsResult].some(
       (result) => result.status === "rejected",
     );
     setLoadError(
       failed ? "Some data could not be loaded. Is the backend running on port 8080?" : null,
     );
   }, []);
+
+  // Close an incident (resolve a completed mission, or cancel a still-pending
+  // report). Both hit Member 1's report API; the dashboard then reloads.
+  async function closeReport(
+    id: number,
+    action: (id: number) => Promise<unknown>,
+    doneLabel: string,
+    failLabel: string,
+  ) {
+    setClosingId(id);
+    setActionMessage(null);
+    setActionError(null);
+    try {
+      await action(id);
+      setActionMessage(`Report #${id} ${doneLabel}.`);
+      await refresh();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : failLabel);
+    } finally {
+      setClosingId(null);
+    }
+  }
 
   useEffect(() => {
     // Kick off the first load as a microtask so the fetch (and its setState)
@@ -164,25 +197,35 @@ export default function DispatcherPage() {
               <p className="py-6 text-center text-sm text-muted-foreground">No pending reports.</p>
             )}
             {reports.map((report) => (
-              <button
+              <div
                 key={report.id}
-                type="button"
-                onClick={() => setSelectedReportId(report.id)}
                 className={cn(
-                  "flex w-full items-start justify-between gap-3 rounded-lg border p-3 text-left transition-colors",
-                  activeReportId === report.id
-                    ? "border-primary bg-muted"
-                    : "border-border hover:bg-muted/50",
+                  "flex items-start justify-between gap-2 rounded-lg border p-3 transition-colors",
+                  activeReportId === report.id ? "border-primary bg-muted" : "border-border",
                 )}
               >
-                <div>
-                  <p className="text-sm font-medium">
-                    #{report.id} · {report.emergencyType}
-                  </p>
-                  <p className="text-sm text-muted-foreground">{report.locationText}</p>
-                </div>
-                <StatusBadge status={report.status} />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedReportId(report.id)}
+                  className="flex flex-1 items-start justify-between gap-3 text-left"
+                >
+                  <div>
+                    <p className="text-sm font-medium">
+                      #{report.id} · {report.emergencyType}
+                    </p>
+                    <p className="text-sm text-muted-foreground">{report.locationText}</p>
+                  </div>
+                  <StatusBadge status={report.status} />
+                </button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void closeReport(report.id, cancelReport, "cancelled", "Cancel failed")}
+                  disabled={closingId === report.id}
+                >
+                  {closingId === report.id ? "Cancelling…" : "Cancel"}
+                </Button>
+              </div>
             ))}
           </CardContent>
         </Card>
@@ -277,6 +320,48 @@ export default function DispatcherPage() {
                 </p>
               </div>
               <StatusBadge status={assignment.status} />
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      {/* Active incidents - the dispatcher closes them once the mission is done */}
+      <Card className="mt-8">
+        <CardHeader>
+          <CardTitle>Active incidents</CardTitle>
+          <CardDescription>
+            Reports in progress. Resolve to close the incident once the mission is complete.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {incidents.length === 0 && (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No incidents in progress.
+            </p>
+          )}
+          {incidents.map((report) => (
+            <div
+              key={report.id}
+              className="flex items-center justify-between gap-3 rounded-lg border border-border p-3"
+            >
+              <div>
+                <p className="text-sm font-medium">
+                  #{report.id} · {report.emergencyType}
+                </p>
+                <p className="text-sm text-muted-foreground">{report.locationText}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusBadge status={report.status} />
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    void closeReport(report.id, resolveReport, "resolved and closed", "Resolve failed")
+                  }
+                  disabled={closingId === report.id}
+                >
+                  {closingId === report.id ? "Resolving…" : "Resolve & close"}
+                </Button>
+              </div>
             </div>
           ))}
         </CardContent>

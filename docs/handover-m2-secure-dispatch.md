@@ -44,10 +44,18 @@ pre-existing issues on `dev` that are **not** part of this work.
   `DispatchEventPublisher` interface. The default `LoggingDispatchEventPublisher`
   only logs. Provide an SSE-backed implementation annotated **`@Primary`** and it
   is injected automatically - no Member 2 code changes.
+- **Member 3 (simulator TLS client):** each simulator opens its own TLS
+  connection to port 9443 and, as its **first frame**, sends a **registration
+  frame** - its ambulance id as UTF-8 text with the shared 4-byte big-endian
+  length prefix (e.g. `AMB-02`). The server keeps one connection *per ambulance
+  id* and routes each assignment to the matching socket, so three simulators no
+  longer share one connection. After registering, the simulator reads assignment
+  frames (length-prefixed UTF-8 JSON) on that connection.
 - **Members 1/3 (TCP):** after TLS delivery, the simulator must ACK `DELIVERED`
   on the TCP control channel (port 9001). The TLS payload is a JSON object with
   `type, assignmentId, reportId, ambulanceId, emergencyType, locationText,
-  description, responseDeadline`.
+  description, responseDeadline`. The backend turns that `DELIVERED` ACK into an
+  `ASSIGNMENT_DELIVERED` live notification for the dispatcher.
 - **Member 5 (timers):** `AssignmentServiceImpl` sets `responseDeadline` to
   `now + rescuelink.assignment.response-timeout-seconds` (30s). The 30s timeout
   job that returns a report to `PENDING` is Member 5's to add.

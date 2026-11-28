@@ -1,7 +1,7 @@
 "use client";
 
 import type { KeyboardEvent } from "react";
-import { Check } from "lucide-react";
+import { AlertCircle, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { EmergencyTypeOption } from "../constants";
 import { EMERGENCY_TYPE_OPTIONS } from "../constants";
@@ -10,6 +10,7 @@ import type { EmergencyType } from "@/types";
 interface EmergencyTypePickerProps {
   value: EmergencyType | "";
   onChange: (type: EmergencyType) => void;
+  availableTypes?: EmergencyType[];
   error?: string;
   disabled?: boolean;
 }
@@ -17,22 +18,36 @@ interface EmergencyTypePickerProps {
 export function EmergencyTypePicker({
   value,
   onChange,
+  availableTypes,
   error,
   disabled = false,
 }: EmergencyTypePickerProps) {
+  const options: readonly EmergencyTypeOption[] =
+    availableTypes && availableTypes.length > 0
+      ? availableTypes.map(
+          (type) =>
+            EMERGENCY_TYPE_OPTIONS.find((opt) => opt.type === type) ?? {
+              type,
+              label: type,
+              description: "Emergency medical dispatch",
+              icon: AlertCircle,
+            }
+        )
+      : EMERGENCY_TYPE_OPTIONS;
+
   const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
     if (disabled) return;
 
     let targetIndex = -1;
     if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-      targetIndex = (currentIndex + 1) % EMERGENCY_TYPE_OPTIONS.length;
+      targetIndex = (currentIndex + 1) % options.length;
     } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-      targetIndex = (currentIndex - 1 + EMERGENCY_TYPE_OPTIONS.length) % EMERGENCY_TYPE_OPTIONS.length;
+      targetIndex = (currentIndex - 1 + options.length) % options.length;
     }
 
     if (targetIndex !== -1) {
       e.preventDefault();
-      const targetOption = EMERGENCY_TYPE_OPTIONS[targetIndex];
+      const targetOption = options[targetIndex];
       if (targetOption) {
         onChange(targetOption.type);
       }
@@ -53,7 +68,7 @@ export function EmergencyTypePicker({
         aria-label="Emergency nature selection"
         className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3"
       >
-        {EMERGENCY_TYPE_OPTIONS.map((option: EmergencyTypeOption, index: number) => {
+        {options.map((option: EmergencyTypeOption, index: number) => {
           const Icon = option.icon;
           const isSelected = value === option.type;
 

@@ -7,6 +7,7 @@ import { PREDEFINED_LOCATIONS } from "../constants";
 interface LocationPickerProps {
   value: string;
   onChange: (location: string) => void;
+  predefinedLocations?: readonly string[];
   error?: string;
   disabled?: boolean;
 }
@@ -14,9 +15,15 @@ interface LocationPickerProps {
 export function LocationPicker({
   value,
   onChange,
+  predefinedLocations,
   error,
   disabled = false,
 }: LocationPickerProps) {
+  const locations =
+    predefinedLocations && predefinedLocations.length > 0
+      ? predefinedLocations
+      : PREDEFINED_LOCATIONS;
+
   const handleClear = () => {
     if (!disabled) {
       onChange("");
@@ -38,7 +45,7 @@ export function LocationPicker({
           Common Dispatch Points
         </p>
         <div className="flex flex-wrap gap-2">
-          {PREDEFINED_LOCATIONS.map((location: string) => {
+          {locations.map((location: string) => {
             const isSelected = value === location;
 
             return (

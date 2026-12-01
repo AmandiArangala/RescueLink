@@ -64,7 +64,8 @@ class EmergencyReportControllerTests {
                 "+94771234567",
                 ReportStatus.PENDING,
                 Instant.now(),
-                Instant.now()
+                Instant.now(),
+                "track-token-test"
         );
     }
 
@@ -263,7 +264,8 @@ class EmergencyReportControllerTests {
                 "+94771234567",
                 ReportStatus.RESOLVED,
                 Instant.now(),
-                Instant.now()
+                Instant.now(),
+                "track-token-test"
         );
         when(reportService.resolveReport(1L)).thenReturn(resolvedResponse);
 
@@ -311,7 +313,8 @@ class EmergencyReportControllerTests {
                 "+94771234567",
                 ReportStatus.CANCELLED,
                 Instant.now(),
-                Instant.now()
+                Instant.now(),
+                "track-token-test"
         );
         when(reportService.cancelReport(1L)).thenReturn(cancelledResponse);
 

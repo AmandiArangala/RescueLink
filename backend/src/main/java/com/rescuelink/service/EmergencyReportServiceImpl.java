@@ -3,6 +3,7 @@ package com.rescuelink.service;
 import com.rescuelink.dto.CreateReportRequest;
 import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
+import com.rescuelink.dto.ReportTrackingResponse;
 import com.rescuelink.entity.Assignment;
 import com.rescuelink.entity.EmergencyReport;
 import com.rescuelink.entity.EmergencyType;
@@ -13,6 +14,7 @@ import com.rescuelink.exception.ResourceNotFoundException;
 import com.rescuelink.repository.AssignmentRepository;
 import com.rescuelink.repository.EmergencyReportRepository;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,11 +64,21 @@ public class EmergencyReportServiceImpl implements EmergencyReportService {
                 request.reporterPhone().trim()
         );
         report.setStatus(ReportStatus.PENDING);
+        report.setTrackingToken(UUID.randomUUID().toString().replace("-", ""));
 
         EmergencyReport saved = reportRepository.save(report);
         EmergencyReportResponse response = EmergencyReportResponse.fromEntity(saved);
         eventPublisher.publishEvent(new ReportCreatedEvent(response));
         return response;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReportTrackingResponse trackReport(String token) {
+        EmergencyReport report = reportRepository.findByTrackingToken(token)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "No report found for this tracking link"));
+        return ReportTrackingResponse.fromEntity(report);
     }
 
     @Override

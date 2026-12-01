@@ -3,6 +3,7 @@ package com.rescuelink.service;
 import com.rescuelink.dto.CreateReportRequest;
 import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
+import com.rescuelink.dto.ReportTrackingResponse;
 import com.rescuelink.entity.ReportStatus;
 import java.util.List;
 
@@ -41,4 +42,10 @@ public interface EmergencyReportService {
      * Cancel a PENDING emergency report.
      */
     EmergencyReportResponse cancelReport(Long id);
+
+    /**
+     * Public lookup for an anonymous reporter: resolve a report by its tracking
+     * token so they can follow its live status.
+     */
+    ReportTrackingResponse trackReport(String token);
 }

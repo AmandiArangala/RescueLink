@@ -3,6 +3,7 @@ package com.rescuelink.repository;
 import com.rescuelink.entity.EmergencyReport;
 import com.rescuelink.entity.ReportStatus;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -28,4 +29,9 @@ public interface EmergencyReportRepository extends JpaRepository<EmergencyReport
      * Count reports currently in a given status (e.g. pending dispatch queue depth).
      */
     long countByStatus(ReportStatus status);
+
+    /**
+     * Look up a report by its public tracking token (for anonymous reporters).
+     */
+    Optional<EmergencyReport> findByTrackingToken(String trackingToken);
 }

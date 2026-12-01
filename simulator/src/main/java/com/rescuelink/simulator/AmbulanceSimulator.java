@@ -38,6 +38,8 @@ public final class AmbulanceSimulator {
         String host = System.getenv().getOrDefault("RESCUELINK_TCP_HOST", "127.0.0.1");
         int tcpPort = Integer.parseInt(System.getenv().getOrDefault("RESCUELINK_TCP_PORT", "9001"));
         int udpPort = Integer.parseInt(System.getenv().getOrDefault("RESCUELINK_UDP_PORT", "9002"));
+        String tlsHost = System.getenv().getOrDefault("RESCUELINK_TLS_HOST", host);
+        int tlsPort = Integer.parseInt(System.getenv().getOrDefault("RESCUELINK_TLS_PORT", "9443"));
 
         // UDP heartbeats keep each ambulance Reachable so the dispatcher can assign it.
         for (String ambulanceId : ambulanceIds) {
@@ -47,14 +49,15 @@ public final class AmbulanceSimulator {
         if (ambulanceIds.size() == 1) {
             String ambulanceId = ambulanceIds.get(0);
             LOG.log(Level.INFO, "Starting ambulance simulator {0}", ambulanceId);
-            new SimulatorClient(ambulanceId, host, tcpPort).run();
+            runClient(ambulanceId, host, tcpPort, tlsHost, tlsPort);
             return;
         }
 
-        // Fleet mode: one TCP control client per ambulance, each on its own thread.
+        // Fleet mode: one TCP control client (+ TLS client) per ambulance, each on its own thread.
         List<Thread> threads = new ArrayList<>();
         for (String ambulanceId : ambulanceIds) {
-            Thread thread = new Thread(() -> runClient(ambulanceId, host, tcpPort), "sim-" + ambulanceId);
+            Thread thread = new Thread(
+                    () -> runClient(ambulanceId, host, tcpPort, tlsHost, tlsPort), "sim-" + ambulanceId);
             thread.start();
             threads.add(thread);
         }
@@ -64,9 +67,12 @@ public final class AmbulanceSimulator {
         }
     }
 
-    private static void runClient(String ambulanceId, String host, int tcpPort) {
+    private static void runClient(String ambulanceId, String host, int tcpPort, String tlsHost, int tlsPort) {
+        SimulatorClient client = new SimulatorClient(ambulanceId, host, tcpPort);
+        // Receive encrypted assignments over TLS; the client sends DELIVERED over TCP.
+        new SimulatorTlsClient(ambulanceId, tlsHost, tlsPort, client).start();
         try {
-            new SimulatorClient(ambulanceId, host, tcpPort).run();
+            client.run();
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
         }

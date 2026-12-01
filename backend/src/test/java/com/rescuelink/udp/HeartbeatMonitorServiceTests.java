@@ -79,7 +79,6 @@ class HeartbeatMonitorServiceTests {
         Ambulance amb = new Ambulance("AMB-01", "Ambulance unit 1");
         amb.setReachable(false);
         when(ambulanceRepository.findById("AMB-01")).thenReturn(Optional.of(amb));
-        when(ambulanceRepository.save(any(Ambulance.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // First heartbeat -> transitions false -> true and publishes
         monitorService.handleHeartbeat(new HeartbeatMessage("AMB-01", 1L, 1794846600000L));
@@ -101,7 +100,6 @@ class HeartbeatMonitorServiceTests {
         amb.setReachable(true);
         amb.setLastHeartbeatAt(nowRef.get());
         when(ambulanceRepository.findAll()).thenReturn(List.of(amb));
-        when(ambulanceRepository.save(any(Ambulance.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // At exactly 15s -> still reachable ("more than 15 seconds")
         nowRef.set(nowRef.get().plusSeconds(15));

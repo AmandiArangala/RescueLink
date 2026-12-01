@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -16,15 +18,17 @@ import {
   Clock,
   AlertTriangle,
   AlertCircle,
+  Radio,
 } from "lucide-react";
 import { ReportForm } from "./components/report-form";
 import { ReportConfirmation } from "./components/report-confirmation";
 import { DEFAULT_REPORT_FORM } from "./constants";
 import { validateReportForm } from "./validation";
-import { createEmergencyReport } from "@/lib/api";
+import { ApiError, createEmergencyReport, getFormOptions } from "@/lib/api";
 import type {
   EmergencyReport,
   EmergencyType,
+  FormOptionsResponse,
   CreateReportRequest,
   ReportFormData,
   ReportFormErrors,
@@ -32,10 +36,44 @@ import type {
 
 export default function ReportPage() {
   const [formData, setFormData] = useState<ReportFormData>(DEFAULT_REPORT_FORM);
+  const [formOptions, setFormOptions] = useState<FormOptionsResponse | null>(null);
   const [submittedReport, setSubmittedReport] = useState<EmergencyReport | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<ReportFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [lastReport, setLastReport] = useState<{ token: string; reference: string } | null>(null);
+
+  // Surface the reporter's most recent report (saved on submit) so they can
+  // reopen its live tracking when they come back to this page.
+  useEffect(() => {
+    let value: { token: string; reference: string } | null = null;
+    try {
+      const saved = localStorage.getItem("rescuelink:lastReport");
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed?.token) {
+        value = { token: parsed.token, reference: parsed.reference ?? "your report" };
+      }
+    } catch {
+      // ignore storage/parse errors
+    }
+    queueMicrotask(() => setLastReport(value));
+  }, [submittedReport]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getFormOptions(true)
+      .then((options) => {
+        if (!cancelled) {
+          setFormOptions(options);
+        }
+      })
+      .catch(() => {
+        // Fallback constants inside the picker components remain active.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleReset = () => {
     setFormData(DEFAULT_REPORT_FORM);
@@ -83,11 +121,35 @@ export default function ReportPage() {
         reporterPhone: formData.reporterPhone.trim(),
       };
 
-      const newReport = await createEmergencyReport(payload);
+      const newReport = await createEmergencyReport(payload, false);
+      // Remember the tracking token so the reporter can return to the live
+      // status later (survives refresh / navigating away).
+      if (newReport.trackingToken && typeof window !== "undefined") {
+        try {
+          localStorage.setItem(
+            "rescuelink:lastReport",
+            JSON.stringify({
+              token: newReport.trackingToken,
+              reference: `RPT-${String(newReport.id).padStart(4, "0")}`,
+            }),
+          );
+        } catch {
+          // ignore storage failures (private mode, quota)
+        }
+      }
       setSubmittedReport(newReport);
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Failed to transmit emergency report. Please try again.";
+      let message = "Failed to transmit emergency report. Please try again.";
+      if (err instanceof ApiError && err.body && typeof err.body === "object") {
+        const record = err.body as Record<string, unknown>;
+        if (Array.isArray(record.details) && record.details.length > 0) {
+          message = record.details.map(String).join(" · ");
+        } else if (typeof record.message === "string") {
+          message = record.message;
+        }
+      } else if (err instanceof Error) {
+        message = err.message;
+      }
       setSubmitError(message);
     } finally {
       setIsSubmitting(false);
@@ -109,6 +171,24 @@ export default function ReportPage() {
           </Badge>
         }
       />
+
+      {!submittedReport && lastReport && (
+        <div className="mt-6 flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <Radio className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <p className="text-sm text-foreground">
+              You have a recent report{" "}
+              <span className="font-mono font-semibold">{lastReport.reference}</span>. Track its live status.
+            </p>
+          </div>
+          <Link
+            href={`/report/track?token=${encodeURIComponent(lastReport.token)}`}
+            className={buttonVariants({ variant: "default", size: "sm", className: "shrink-0 rounded-full" })}
+          >
+            Track status
+          </Link>
+        </div>
+      )}
 
       <div className="mt-6 sm:mt-10">
         {submittedReport ? (
@@ -146,6 +226,8 @@ export default function ReportPage() {
                     onChange={handleFormChange}
                     onSubmit={handleSubmit}
                     errors={errors}
+                    availableTypes={formOptions?.emergencyTypes}
+                    predefinedLocations={formOptions?.predefinedLocations}
                     isSubmitting={isSubmitting}
                   />
                 </CardContent>

@@ -82,6 +82,31 @@ export function ReportConfirmation({ report, onReset }: ReportConfirmationProps)
             </span>
           </div>
 
+          {/* Track-your-report link (public, no login) */}
+          {report.trackingToken && (
+            <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <Radio className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-semibold text-foreground">Track this report live</p>
+                  <p className="text-xs text-muted-foreground">
+                    Bookmark this link to follow the status, even after closing the page.
+                  </p>
+                </div>
+              </div>
+              <Link
+                href={`/report/track?token=${encodeURIComponent(report.trackingToken)}`}
+                className={buttonVariants({
+                  variant: "default",
+                  size: "sm",
+                  className: "w-full shrink-0 rounded-full sm:w-auto",
+                })}
+              >
+                Track status
+              </Link>
+            </div>
+          )}
+
           {/* 3-Step Live Dispatch Timeline */}
           <div className="rounded-xl border border-border bg-card p-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-4">

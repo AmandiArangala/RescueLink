@@ -11,12 +11,14 @@ import static org.mockito.Mockito.when;
 import com.rescuelink.dto.CreateReportRequest;
 import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
+import com.rescuelink.entity.Assignment;
 import com.rescuelink.entity.EmergencyReport;
 import com.rescuelink.entity.EmergencyType;
 import com.rescuelink.entity.ReportStatus;
 import com.rescuelink.event.ReportCreatedEvent;
 import com.rescuelink.event.ReportUpdatedEvent;
 import com.rescuelink.exception.ResourceNotFoundException;
+import com.rescuelink.repository.AssignmentRepository;
 import com.rescuelink.repository.EmergencyReportRepository;
 import java.time.Instant;
 import java.util.List;
@@ -34,6 +36,9 @@ class EmergencyReportServiceTest {
 
     @Mock
     private EmergencyReportRepository reportRepository;
+
+    @Mock
+    private AssignmentRepository assignmentRepository;
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
@@ -122,9 +127,11 @@ class EmergencyReportServiceTest {
     }
 
     @Test
-    void resolveReport_inProgress_shouldTransitionToResolved() {
+    void resolveReport_inProgressWithCompletedAssignment_shouldTransitionToResolved() {
         sampleReport.setStatus(ReportStatus.IN_PROGRESS);
         when(reportRepository.findById(1L)).thenReturn(Optional.of(sampleReport));
+        when(assignmentRepository.existsByReportIdAndStatus(1L, Assignment.AssignmentStatus.COMPLETED))
+                .thenReturn(true);
         when(reportRepository.save(any(EmergencyReport.class))).thenAnswer(i -> i.getArgument(0));
 
         EmergencyReportResponse response = reportService.resolveReport(1L);
@@ -132,6 +139,16 @@ class EmergencyReportServiceTest {
         assertEquals(ReportStatus.RESOLVED, response.status());
         verify(reportRepository).save(sampleReport);
         verify(eventPublisher).publishEvent(any(ReportUpdatedEvent.class));
+    }
+
+    @Test
+    void resolveReport_inProgressWithoutCompletedAssignment_shouldThrowIllegalStateException() {
+        sampleReport.setStatus(ReportStatus.IN_PROGRESS);
+        when(reportRepository.findById(1L)).thenReturn(Optional.of(sampleReport));
+        when(assignmentRepository.existsByReportIdAndStatus(1L, Assignment.AssignmentStatus.COMPLETED))
+                .thenReturn(false);
+
+        assertThrows(IllegalStateException.class, () -> reportService.resolveReport(1L));
     }
 
     @Test

@@ -3,6 +3,7 @@ import type {
   CreateReportRequest,
   FormOptionsResponse,
   ReportStatus,
+  ReportTracking,
 } from "@/types";
 import { clearSession, readSession, SESSION_EXPIRED_EVENT } from "@/lib/session";
 
@@ -45,14 +46,16 @@ export function eventStreamToken(): string | null {
 }
 
 export class ApiError extends Error {
-  constructor(
-    public readonly status: number,
-    public readonly body: unknown,
-  ) {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(status: number, body: unknown) {
     const record = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
     const code = typeof record?.error === "string" ? record.error : undefined;
     const message = typeof record?.message === "string" ? record.message : `Request failed (${status})`;
     super(code ? `${code}: ${message}` : message);
+    this.status = status;
+    this.body = body;
   }
 }
 
@@ -131,12 +134,12 @@ export async function getFormOptions(
 /**
  * Submit an emergency report by a public caller.
  * Returns HTTP 201 Created with status PENDING.
- * If backend is unreachable, gracefully falls back to local simulation in dev mode.
+ * Optionally falls back to local simulation only when allowMockFallback is true.
  * POST /api/reports
  */
 export async function createEmergencyReport(
   payload: CreateReportRequest,
-  allowMockFallback = true
+  allowMockFallback = false
 ): Promise<EmergencyReport> {
   try {
     return await apiFetch<EmergencyReport>("/reports", {
@@ -155,6 +158,14 @@ export async function createEmergencyReport(
     }
     throw err;
   }
+}
+
+/**
+ * Public report tracking for the anonymous reporter (no login).
+ * GET /api/reports/track/{token}
+ */
+export async function trackReport(token: string): Promise<ReportTracking> {
+  return apiFetch<ReportTracking>(`/reports/track/${encodeURIComponent(token)}`);
 }
 
 /**

@@ -14,6 +14,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -26,6 +27,11 @@ public final class SimulatorClient {
     private final int port;
     private final AmbulanceState state = new AmbulanceState();
     private final ProtocolCodec codec = new ProtocolCodec();
+
+    // Messages handed in from other threads (e.g. the TLS client's DELIVERED ack)
+    // to be written on the control channel; the selector is woken to flush them.
+    private final ConcurrentLinkedQueue<ByteBuffer> pendingOutbound = new ConcurrentLinkedQueue<>();
+    private volatile Selector selector;
 
     public SimulatorClient(String ambulanceId, String host, int port) {
         this.ambulanceId = ambulanceId;
@@ -56,19 +62,23 @@ public final class SimulatorClient {
             }
 
             channel.register(selector, SelectionKey.OP_READ);
+            this.selector = selector;
 
             Deque<ByteBuffer> outgoing = new ArrayDeque<>();
             ObjectNode hello = codec.baseMessage("HELLO", ambulanceId);
             hello.put("protocolVersion", "1.0");
             enqueue(outgoing, hello);
-            channel.keyFor(selector).interestOps(SelectionKey.OP_READ | SelectionKey.OP_WRITE);
 
             ProtocolCodec.FramedReader reader = new ProtocolCodec.FramedReader(codec);
             ByteBuffer readBuffer = ByteBuffer.allocate(8192);
             LOG.log(Level.INFO, "Connected to {0}:{1} as {2}", new Object[]{host, port, ambulanceId});
 
             while (channel.isOpen()) {
-                if (selector.select() == 0) continue;
+                // Flush anything queued from other threads (TLS DELIVERED acks),
+                // then block until there is I/O or sendOverControlChannel wakes us.
+                drainPending(outgoing);
+                updateInterest(channel, selector, outgoing);
+                selector.select();
 
                 Iterator<SelectionKey> keys = selector.selectedKeys().iterator();
                 while (keys.hasNext()) {
@@ -103,6 +113,33 @@ public final class SimulatorClient {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new IllegalArgumentException("Simulator interrupted", exception);
+        } finally {
+            this.selector = null;
+        }
+    }
+
+    /** Shared ambulance state, so the TLS client can mark the unit ASSIGNED. */
+    public AmbulanceState state() {
+        return state;
+    }
+
+    /**
+     * Thread-safe: queue a message to be written on the TCP control channel
+     * (e.g. the DELIVERED ack after a TLS assignment) and wake the selector so
+     * it is flushed promptly.
+     */
+    public void sendOverControlChannel(ObjectNode message) {
+        pendingOutbound.add(codec.encode(message));
+        Selector current = this.selector;
+        if (current != null) {
+            current.wakeup();
+        }
+    }
+
+    private void drainPending(Deque<ByteBuffer> outgoing) {
+        ByteBuffer buffer;
+        while ((buffer = pendingOutbound.poll()) != null) {
+            outgoing.add(buffer);
         }
     }
 

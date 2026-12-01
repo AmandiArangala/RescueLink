@@ -71,6 +71,21 @@ export function createAssignment(reportId: number, ambulanceId: string): Promise
   });
 }
 
+/** GET /reports?status=IN_PROGRESS (Member 1's endpoint) - incidents the dispatcher can close. */
+export function getInProgressReports(): Promise<PendingReport[]> {
+  return apiFetch<PendingReport[]>("/reports?status=IN_PROGRESS");
+}
+
+/** POST /reports/{id}/resolve (Member 1's endpoint) - close a completed incident. */
+export function resolveReport(id: number): Promise<PendingReport> {
+  return apiFetch<PendingReport>(`/reports/${id}/resolve`, { method: "POST" });
+}
+
+/** POST /reports/{id}/cancel (Member 1's endpoint) - drop a still-pending report. */
+export function cancelReport(id: number): Promise<PendingReport> {
+  return apiFetch<PendingReport>(`/reports/${id}/cancel`, { method: "POST" });
+}
+
 /** An ambulance can be dispatched only if idle at the hospital and reachable. */
 export function isAssignable(ambulance: Ambulance): boolean {
   return ambulance.status === "AT_HOSPITAL" && ambulance.reachable;

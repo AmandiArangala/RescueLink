@@ -6,13 +6,15 @@ import { LocationPicker } from "./location-picker";
 import { PhoneInput } from "./phone-input";
 import { DescriptionInput } from "./description-input";
 import { SubmitButton } from "./submit-button";
-import type { ReportFormData, ReportFormErrors } from "@/types";
+import type { EmergencyType, ReportFormData, ReportFormErrors } from "@/types";
 
 interface ReportFormProps {
   data: ReportFormData;
   onChange: (data: ReportFormData) => void;
   onSubmit: (e: FormEvent) => void;
   errors: ReportFormErrors;
+  availableTypes?: EmergencyType[];
+  predefinedLocations?: readonly string[];
   isSubmitting?: boolean;
 }
 
@@ -21,6 +23,8 @@ export function ReportForm({
   onChange,
   onSubmit,
   errors,
+  availableTypes,
+  predefinedLocations,
   isSubmitting = false,
 }: ReportFormProps) {
   const handleFormSubmit = (e: FormEvent) => {
@@ -35,6 +39,7 @@ export function ReportForm({
         <EmergencyTypePicker
           value={data.emergencyType}
           onChange={(emergencyType) => onChange({ ...data, emergencyType })}
+          availableTypes={availableTypes}
           error={errors.emergencyType}
           disabled={isSubmitting}
         />
@@ -43,6 +48,7 @@ export function ReportForm({
           <LocationPicker
             value={data.locationText}
             onChange={(locationText) => onChange({ ...data, locationText })}
+            predefinedLocations={predefinedLocations}
             error={errors.locationText}
             disabled={isSubmitting}
           />

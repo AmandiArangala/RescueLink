@@ -1,8 +1,13 @@
 # TLS keystore (Member 2 - secure dispatch)
 
 `rescuelink-tls.p12` is a **self-signed development keystore** used by the TLS
-assignment server on port 9443 (`com.rescuelink.tls`). It is committed so the
-project runs out of the box; it is **not** a production certificate.
+assignment server on port 9443 (`com.rescuelink.tls`). It is a development key,
+**not** a production certificate.
+
+> **Generate it once before your first run.** Keys are kept out of version
+> control (`.gitignore` ignores `certs/*.p12`), so this file is not in the repo.
+> Run the generate script below from the `backend` folder. If the keystore is
+> missing the app still boots - secure delivery is simply disabled and logged.
 
 | Setting | Value |
 | ------- | ----- |
@@ -23,7 +28,7 @@ TLS_KEYSTORE_PATH=certs/your-keystore.p12
 TLS_KEYSTORE_PASSWORD=your-password
 ```
 
-## Regenerate
+## Generate / regenerate
 
 From the `backend` folder:
 

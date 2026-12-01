@@ -17,7 +17,8 @@ public record EmergencyReportResponse(
         String reporterPhone,
         ReportStatus status,
         Instant reportedAt,
-        Instant updatedAt
+        Instant updatedAt,
+        String trackingToken
 ) {
     /**
      * Map from JPA EmergencyReport entity to immutable EmergencyReportResponse record.
@@ -34,7 +35,8 @@ public record EmergencyReportResponse(
                 entity.getReporterPhone(),
                 entity.getStatus(),
                 entity.getReportedAt(),
-                entity.getUpdatedAt()
+                entity.getUpdatedAt(),
+                entity.getTrackingToken()
         );
     }
 }

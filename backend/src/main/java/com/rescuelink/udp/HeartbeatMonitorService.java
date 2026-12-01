@@ -74,15 +74,18 @@ public class HeartbeatMonitorService implements SmartLifecycle {
 
         Ambulance ambulance = found.get();
         boolean wasReachable = ambulance.isReachable();
-        ambulance.setLastHeartbeatAt(clock.instant());
+        Instant now = clock.instant();
+
+        // Targeted update: only reachability + heartbeat time, never status. The
+        // query detaches the loaded entity, so the mutations below are used for
+        // the event payload only and are not flushed back over the real status.
+        ambulanceRepository.markReachable(message.ambulanceId(), now);
+        ambulance.setLastHeartbeatAt(now);
 
         if (!wasReachable) {
             ambulance.setReachable(true);
-            Ambulance saved = ambulanceRepository.save(ambulance);
-            log.info("Ambulance {} is now REACHABLE (seq={})", saved.getId(), message.sequence());
-            publishAfterCommit(() -> eventPublisher.publishAmbulanceUpdated(saved));
-        } else {
-            ambulanceRepository.save(ambulance);
+            log.info("Ambulance {} is now REACHABLE (seq={})", ambulance.getId(), message.sequence());
+            publishAfterCommit(() -> eventPublisher.publishAmbulanceUpdated(ambulance));
         }
     }
 
@@ -100,16 +103,18 @@ public class HeartbeatMonitorService implements SmartLifecycle {
             }
             Instant lastHeartbeat = ambulance.getLastHeartbeatAt();
             if (lastHeartbeat == null || lastHeartbeat.isBefore(cutoff)) {
+                // Targeted update (status untouched); the detached entity is only
+                // used to build the event payload below.
+                ambulanceRepository.markUnreachable(ambulance.getId());
                 ambulance.setReachable(false);
-                Ambulance saved = ambulanceRepository.save(ambulance);
                 long thresholdSeconds = udpProperties.getUnreachableAfterMs() / 1000L;
                 log.warn("Ambulance {} marked UNREACHABLE (no heartbeat for >{}s)",
-                        saved.getId(), thresholdSeconds);
+                        ambulance.getId(), thresholdSeconds);
                 publishAfterCommit(() -> {
-                    eventPublisher.publishAmbulanceUpdated(saved);
+                    eventPublisher.publishAmbulanceUpdated(ambulance);
                     eventPublisher.publishAlert(
                             "AMBULANCE_UNREACHABLE",
-                            "Ambulance " + saved.getId() + " has not sent a heartbeat for more than "
+                            "Ambulance " + ambulance.getId() + " has not sent a heartbeat for more than "
                                     + thresholdSeconds + " seconds");
                 });
             }

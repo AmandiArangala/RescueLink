@@ -43,39 +43,14 @@ public final class AmbulanceState {
             return status;
         }
 
-        // Idempotent: if the unit is already in the state this action targets,
-        // treat it as a successful no-op. The dispatcher's fleet controls change
-        // the backend directly (out of service / return to service) without
-        // going through this simulator, so our local view can drift; without
-        // this, the operator's matching action would be rejected as INVALID_STATE.
-        String target = targetStatusFor(action);
-        if (status.equals(target)) {
-            processedActionIds.add(actionId);
-            return status;
-        }
-
-        switch (action) {
-            case "MISSION_COMPLETED":
-                if (!"ON_EMERGENCY".equals(status)) {
-                    throw new InvalidTransitionException("MISSION_COMPLETED requires ON_EMERGENCY");
-                }
-                status = "RETURNING";
-                break;
-            case "AT_HOSPITAL":
-                if (!"RETURNING".equals(status) && !"OUT_OF_SERVICE".equals(status)) {
-                    throw new InvalidTransitionException("AT_HOSPITAL requires RETURNING or OUT_OF_SERVICE");
-                }
-                status = "AT_HOSPITAL";
-                break;
-            case "OUT_OF_SERVICE":
-                if (!"AT_HOSPITAL".equals(status)) {
-                    throw new InvalidTransitionException("OUT_OF_SERVICE requires AT_HOSPITAL");
-                }
-                status = "OUT_OF_SERVICE";
-                break;
-            default:
-                throw new InvalidTransitionException("unknown status action " + action);
-        }
+        // The backend validates every operator status action against the
+        // authoritative database before sending it here, so it is the source of
+        // truth. This in-memory state can legitimately differ from it - most
+        // commonly after the simulator restarts and resets to AT_HOSPITAL while
+        // the ambulance was mid-mission. Follow the backend's commanded target
+        // rather than rejecting a local mismatch (which stranded the unit as
+        // INVALID_STATE and left it un-assignable).
+        status = targetStatusFor(action);
         processedActionIds.add(actionId);
         return status;
     }

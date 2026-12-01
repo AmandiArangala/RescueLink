@@ -102,6 +102,21 @@ export default function ReportPage() {
       };
 
       const newReport = await createEmergencyReport(payload, false);
+      // Remember the tracking token so the reporter can return to the live
+      // status later (survives refresh / navigating away).
+      if (newReport.trackingToken && typeof window !== "undefined") {
+        try {
+          localStorage.setItem(
+            "rescuelink:lastReport",
+            JSON.stringify({
+              token: newReport.trackingToken,
+              reference: `RPT-${String(newReport.id).padStart(4, "0")}`,
+            }),
+          );
+        } catch {
+          // ignore storage failures (private mode, quota)
+        }
+      }
       setSubmittedReport(newReport);
     } catch (err: unknown) {
       let message = "Failed to transmit emergency report. Please try again.";

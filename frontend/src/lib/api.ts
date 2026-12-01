@@ -3,6 +3,7 @@ import type {
   CreateReportRequest,
   FormOptionsResponse,
   ReportStatus,
+  ReportTracking,
 } from "@/types";
 import { clearSession, readSession, SESSION_EXPIRED_EVENT } from "@/lib/session";
 
@@ -157,6 +158,14 @@ export async function createEmergencyReport(
     }
     throw err;
   }
+}
+
+/**
+ * Public report tracking for the anonymous reporter (no login).
+ * GET /api/reports/track/{token}
+ */
+export async function trackReport(token: string): Promise<ReportTracking> {
+  return apiFetch<ReportTracking>(`/reports/track/${encodeURIComponent(token)}`);
 }
 
 /**

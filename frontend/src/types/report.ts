@@ -13,6 +13,20 @@ export interface EmergencyReport {
   status: ReportStatus;
   reportedAt: string;
   updatedAt?: string | null;
+  /** Public key the anonymous reporter uses to track this report. */
+  trackingToken?: string | null;
+}
+
+/**
+ * Public-safe tracking view returned by GET /api/reports/track/{token}.
+ */
+export interface ReportTracking {
+  reference: string;
+  status: ReportStatus;
+  emergencyType: EmergencyType;
+  locationText: string;
+  reportedAt: string;
+  updatedAt?: string | null;
 }
 
 /**

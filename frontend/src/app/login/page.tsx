@@ -10,11 +10,13 @@ import { signIn, signInErrorMessage } from "@/lib/auth";
 import { landingPathFor } from "@/lib/session-token";
 import { cn } from "@/lib/utils";
 
+// Demo passwords mirror backend/.env defaults (DEMO_DISPATCHER_PASSWORD /
+// DEMO_OPERATOR_PASSWORD). Prefilled only to make the prototype easy to try.
 const DEMO_ACCOUNTS = [
-  { username: "dispatcher", label: "Hospital dispatcher", icon: Building2 },
-  { username: "amb01", label: "Operator, AMB-01", icon: Ambulance },
-  { username: "amb02", label: "Operator, AMB-02", icon: Ambulance },
-  { username: "amb03", label: "Operator, AMB-03", icon: Ambulance },
+  { username: "dispatcher", password: "dispatcher123", label: "Hospital dispatcher", icon: Building2 },
+  { username: "amb01", password: "operator123", label: "Operator, AMB-01", icon: Ambulance },
+  { username: "amb02", password: "operator123", label: "Operator, AMB-02", icon: Ambulance },
+  { username: "amb03", password: "operator123", label: "Operator, AMB-03", icon: Ambulance },
 ] as const;
 
 const INPUT_CLASS =
@@ -167,8 +169,7 @@ function LoginForm() {
           <CardHeader>
             <CardTitle className="text-base">Demo accounts</CardTitle>
             <CardDescription>
-              Pick an account to fill in the username. Passwords are set in{" "}
-              <code className="rounded bg-background px-1 py-0.5 text-xs">backend/.env</code>.
+              Pick an account to fill in the username and password, then press Sign in.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -178,8 +179,8 @@ function LoginForm() {
                 type="button"
                 onClick={() => {
                   setUsername(account.username);
+                  setPassword(account.password);
                   setError(null);
-                  document.getElementById("login-password")?.focus();
                 }}
                 className="flex w-full items-center gap-3 rounded-lg border bg-background px-3 py-2.5 text-left transition-colors hover:border-foreground/30"
               >

@@ -100,6 +100,14 @@ function OperatorDashboard({ ambulanceId, crewName }: { ambulanceId: string; cre
     );
   }, [ambulanceId, loadCurrent]);
 
+  // Poll as a fallback to SSE so the vehicle status (and which mission controls
+  // are enabled) always reflect the live backend state and never go stale -
+  // otherwise an action invalid for the real status is rejected as INVALID_STATE.
+  useEffect(() => {
+    const id = window.setInterval(() => void loadCurrent(), 5000);
+    return () => window.clearInterval(id);
+  }, [loadCurrent]);
+
   useEffect(() => {
     if (!assignment?.responseDeadline) {
       return;

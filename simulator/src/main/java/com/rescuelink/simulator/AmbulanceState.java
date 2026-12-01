@@ -43,6 +43,17 @@ public final class AmbulanceState {
             return status;
         }
 
+        // Idempotent: if the unit is already in the state this action targets,
+        // treat it as a successful no-op. The dispatcher's fleet controls change
+        // the backend directly (out of service / return to service) without
+        // going through this simulator, so our local view can drift; without
+        // this, the operator's matching action would be rejected as INVALID_STATE.
+        String target = targetStatusFor(action);
+        if (status.equals(target)) {
+            processedActionIds.add(actionId);
+            return status;
+        }
+
         switch (action) {
             case "MISSION_COMPLETED":
                 if (!"ON_EMERGENCY".equals(status)) {
@@ -67,6 +78,20 @@ public final class AmbulanceState {
         }
         processedActionIds.add(actionId);
         return status;
+    }
+
+    /** The ambulance status each operator status action moves the unit to. */
+    private static String targetStatusFor(String action) throws InvalidTransitionException {
+        switch (action) {
+            case "MISSION_COMPLETED":
+                return "RETURNING";
+            case "AT_HOSPITAL":
+                return "AT_HOSPITAL";
+            case "OUT_OF_SERVICE":
+                return "OUT_OF_SERVICE";
+            default:
+                throw new InvalidTransitionException("unknown status action " + action);
+        }
     }
 
     public synchronized String status() {

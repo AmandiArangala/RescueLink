@@ -11,6 +11,7 @@ import {
   Link2,
   Loader2,
   MapPin,
+  Search,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -19,7 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StatusBadge } from "@/components/status-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { trackReport } from "@/lib/api";
+import { ApiError, lookupReport, trackReport } from "@/lib/api";
 import { humanize, timeAgo } from "@/lib/format";
 import {
   extractToken,
@@ -198,13 +199,106 @@ function MyReports() {
         </Card>
       )}
 
+      <FindByReference />
       <AddByLink />
 
       <p className="text-xs text-muted-foreground">
-        Your reports are remembered only in this browser. To follow a report on another device,
-        open its tracking link there; removing a report here does not cancel it.
+        Reports are remembered in this browser. On another device, find one with its reference and
+        phone number, or open its tracking link. Removing a report here does not cancel it.
       </p>
     </div>
+  );
+}
+
+const FIELD_CLASS =
+  "h-10 w-full rounded-full border border-input bg-background px-4 text-sm placeholder:text-muted-foreground focus-visible:border-foreground focus-visible:outline-none";
+
+/** Find a report from any device: its reference (e.g. RPT-0071) + the reporting phone number. */
+function FindByReference() {
+  const router = useRouter();
+  const [reference, setReference] = useState("");
+  const [phone, setPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!reference.trim() || !phone.trim()) {
+      setError("Enter the report reference and the phone number you reported with.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const found = await lookupReport(reference, phone);
+      // Opening the report also saves it to this device's list.
+      router.push(`/report/track?token=${encodeURIComponent(found.trackingToken)}`);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 429) {
+        const body = caught.body as { message?: string } | null;
+        setError(body?.message ?? "Too many attempts. Please wait a few minutes.");
+      } else if (caught instanceof ApiError && caught.status === 404) {
+        setError("No report matches that reference and phone number.");
+      } else {
+        setError("Could not look up the report. Please try again.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Search className="size-4" aria-hidden /> Find a report
+        </CardTitle>
+        <CardDescription>
+          On another device? Enter the report reference (shown after reporting, e.g. RPT-0071) and
+          the phone number you reported with.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={submit} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" noValidate>
+          <label htmlFor="find-reference" className="sr-only">
+            Report reference
+          </label>
+          <input
+            id="find-reference"
+            value={reference}
+            onChange={(event) => setReference(event.target.value)}
+            placeholder="RPT-0071"
+            autoCapitalize="characters"
+            spellCheck={false}
+            className={FIELD_CLASS}
+            aria-invalid={Boolean(error)}
+          />
+          <label htmlFor="find-phone" className="sr-only">
+            Phone number
+          </label>
+          <input
+            id="find-phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            placeholder="077 123 4567"
+            className={FIELD_CLASS}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "find-error" : undefined}
+          />
+          <Button type="submit" size="lg" className="h-10 px-5" disabled={busy}>
+            {busy ? "Finding…" : "Find"}
+          </Button>
+        </form>
+        {error && (
+          <p id="find-error" role="alert" className="mt-2 text-sm text-emergency-soft-foreground">
+            {error}
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

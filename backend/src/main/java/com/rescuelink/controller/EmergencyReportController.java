@@ -3,6 +3,8 @@ package com.rescuelink.controller;
 import com.rescuelink.dto.CreateReportRequest;
 import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
+import com.rescuelink.dto.ReportLookupRequest;
+import com.rescuelink.dto.ReportLookupResponse;
 import com.rescuelink.dto.ReportTrackingResponse;
 import com.rescuelink.entity.ReportStatus;
 import com.rescuelink.service.EmergencyReportService;
@@ -63,6 +65,17 @@ public class EmergencyReportController {
     @GetMapping("/track/{token}")
     public ResponseEntity<ReportTrackingResponse> trackReport(@PathVariable String token) {
         return ResponseEntity.ok(reportService.trackReport(token));
+    }
+
+    /**
+     * Public "find my report" from any device: the report reference plus the
+     * phone number used to report it returns the tracking token.
+     * POST /api/reports/track/lookup  {"reference":"RPT-0071","phone":"0771234567"}
+     * Rate-limited per client like report submission.
+     */
+    @PostMapping("/track/lookup")
+    public ResponseEntity<ReportLookupResponse> lookupReport(@Valid @RequestBody ReportLookupRequest request) {
+        return ResponseEntity.ok(reportService.findByReferenceAndPhone(request.reference(), request.phone()));
     }
 
     /**

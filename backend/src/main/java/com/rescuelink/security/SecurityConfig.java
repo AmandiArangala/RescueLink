@@ -92,6 +92,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/reports").permitAll()
                         // Anonymous reporters follow their own report via its tracking token.
                         .requestMatchers(HttpMethod.GET, "/reports/track/**").permitAll()
+                        // ...or find their report from another device (reference + phone, rate-limited).
+                        .requestMatchers(HttpMethod.POST, "/reports/track/lookup").permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/reports/**", "/assignments/**", "/ambulances/**", "/simulators/**")
                                 .hasRole(DISPATCHER)

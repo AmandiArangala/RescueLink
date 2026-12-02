@@ -3,6 +3,7 @@ package com.rescuelink.service;
 import com.rescuelink.dto.CreateReportRequest;
 import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
+import com.rescuelink.dto.ReportLookupResponse;
 import com.rescuelink.dto.ReportTrackingResponse;
 import com.rescuelink.entity.ReportStatus;
 import java.util.List;
@@ -48,4 +49,11 @@ public interface EmergencyReportService {
      * token so they can follow its live status.
      */
     ReportTrackingResponse trackReport(String token);
+
+    /**
+     * Public "find my report" for a reporter on another device: returns the
+     * tracking token when the reference (e.g. RPT-0071) and the phone number
+     * both match. Any mismatch looks the same as an unknown report.
+     */
+    ReportLookupResponse findByReferenceAndPhone(String reference, String phone);
 }

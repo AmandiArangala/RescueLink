@@ -180,6 +180,21 @@ export async function trackReport(token: string): Promise<ReportTracking> {
 }
 
 /**
+ * Public "find my report" from another device: the report reference plus the
+ * phone number it was reported with returns its tracking token.
+ * POST /api/reports/track/lookup
+ */
+export async function lookupReport(
+  reference: string,
+  phone: string,
+): Promise<{ reference: string; trackingToken: string }> {
+  return apiFetch<{ reference: string; trackingToken: string }>("/reports/track/lookup", {
+    method: "POST",
+    body: JSON.stringify({ reference: reference.trim(), phone: phone.trim() }),
+  });
+}
+
+/**
  * List emergency reports, optionally filtered by status (e.g. status=PENDING).
  * GET /api/reports[?status=PENDING]
  */

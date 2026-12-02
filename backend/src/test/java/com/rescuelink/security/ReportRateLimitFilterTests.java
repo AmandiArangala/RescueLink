@@ -66,6 +66,18 @@ class ReportRateLimitFilterTests {
     }
 
     @Test
+    void reportLookupIsLimitedSeparatelyFromSubmissions() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            assertEquals(200, post("/reports/track/lookup", "10.0.0.1").getStatus());
+        }
+        MockHttpServletResponse rejected = post("/reports/track/lookup", "10.0.0.1");
+        assertEquals(429, rejected.getStatus());
+        assertTrue(rejected.getContentAsString().contains("TOO_MANY_LOOKUPS"));
+        // Failed lookups do not use up the client's report submissions.
+        assertEquals(200, post("/reports", "10.0.0.1").getStatus());
+    }
+
+    @Test
     void ignoresOtherEndpoints() throws Exception {
         for (int i = 0; i < 10; i++) {
             assertEquals(200, post("/auth/login", "10.0.0.1").getStatus());

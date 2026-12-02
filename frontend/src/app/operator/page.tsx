@@ -60,8 +60,11 @@ function OperatorDashboard({ ambulanceId, crewName }: { ambulanceId: string; cre
   const report = current?.report ?? current?.currentReport ?? null;
   const ambulance = current?.ambulance;
 
-  const loadCurrent = useCallback(async () => {
-    setLoading(true);
+  // `background` refreshes (SSE + the 5s poll) update the data in place without
+  // toggling the loading skeleton, so the mission card does not blink every few
+  // seconds. Only the first load and the manual refresh show loading state.
+  const loadCurrent = useCallback(async (background = false) => {
+    if (!background) setLoading(true);
     setError("");
     try {
       const data = await apiFetch<OperatorCurrentResponse>(
@@ -78,9 +81,11 @@ function OperatorDashboard({ ambulanceId, crewName }: { ambulanceId: string; cre
             : caught.message
           : "Could not reach the RescueLink backend.",
       );
-      setCurrent(null);
+      // Keep the last good data visible on a transient background failure;
+      // only clear on an explicit (foreground) load.
+      if (!background) setCurrent(null);
     } finally {
-      setLoading(false);
+      if (!background) setLoading(false);
     }
   }, [ambulanceId]);
 
@@ -94,9 +99,9 @@ function OperatorDashboard({ ambulanceId, crewName }: { ambulanceId: string; cre
       operatorStream(ambulanceId),
       () => {
         setWaiting("");
-        void loadCurrent();
+        void loadCurrent(true);
       },
-      () => void loadCurrent(),
+      () => void loadCurrent(true),
     );
   }, [ambulanceId, loadCurrent]);
 
@@ -104,7 +109,7 @@ function OperatorDashboard({ ambulanceId, crewName }: { ambulanceId: string; cre
   // are enabled) always reflect the live backend state and never go stale -
   // otherwise an action invalid for the real status is rejected as INVALID_STATE.
   useEffect(() => {
-    const id = window.setInterval(() => void loadCurrent(), 5000);
+    const id = window.setInterval(() => void loadCurrent(true), 5000);
     return () => window.clearInterval(id);
   }, [loadCurrent]);
 
@@ -248,7 +253,7 @@ function OperatorDashboard({ ambulanceId, crewName }: { ambulanceId: string; cre
             </div>
           </CardHeader>
           <CardContent className="py-6">
-            {loading ? (
+            {loading && !current ? (
               <div className="h-44 animate-pulse rounded-lg bg-muted" />
             ) : !assignment || !report ? (
               <div className="flex min-h-44 flex-col items-center justify-center text-center">

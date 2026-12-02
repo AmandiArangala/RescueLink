@@ -25,6 +25,7 @@ import { ReportConfirmation } from "./components/report-confirmation";
 import { DEFAULT_REPORT_FORM } from "./constants";
 import { validateReportForm } from "./validation";
 import { ApiError, createEmergencyReport, getFormOptions } from "@/lib/api";
+import { listMyReports, rememberReport, type SavedReport } from "@/lib/my-reports";
 import type {
   EmergencyReport,
   EmergencyType,
@@ -41,22 +42,13 @@ export default function ReportPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<ReportFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [lastReport, setLastReport] = useState<{ token: string; reference: string } | null>(null);
+  const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
 
-  // Surface the reporter's most recent report (saved on submit) so they can
-  // reopen its live tracking when they come back to this page.
+  // Surface the reports made from this device (saved on submit) so the
+  // reporter can reopen their live tracking when they come back.
   useEffect(() => {
-    let value: { token: string; reference: string } | null = null;
-    try {
-      const saved = localStorage.getItem("rescuelink:lastReport");
-      const parsed = saved ? JSON.parse(saved) : null;
-      if (parsed?.token) {
-        value = { token: parsed.token, reference: parsed.reference ?? "your report" };
-      }
-    } catch {
-      // ignore storage/parse errors
-    }
-    queueMicrotask(() => setLastReport(value));
+    const value = listMyReports();
+    queueMicrotask(() => setSavedReports(value));
   }, [submittedReport]);
 
   useEffect(() => {
@@ -122,20 +114,16 @@ export default function ReportPage() {
       };
 
       const newReport = await createEmergencyReport(payload, false);
-      // Remember the tracking token so the reporter can return to the live
-      // status later (survives refresh / navigating away).
-      if (newReport.trackingToken && typeof window !== "undefined") {
-        try {
-          localStorage.setItem(
-            "rescuelink:lastReport",
-            JSON.stringify({
-              token: newReport.trackingToken,
-              reference: `RPT-${String(newReport.id).padStart(4, "0")}`,
-            }),
-          );
-        } catch {
-          // ignore storage failures (private mode, quota)
-        }
+      // Remember every report's tracking token on this device, so a reporter
+      // who sends several reports can follow all of them later.
+      if (newReport.trackingToken) {
+        rememberReport({
+          token: newReport.trackingToken,
+          reference: `RPT-${String(newReport.id).padStart(4, "0")}`,
+          emergencyType: newReport.emergencyType,
+          locationText: newReport.locationText,
+          reportedAt: newReport.reportedAt,
+        });
       }
       setSubmittedReport(newReport);
     } catch (err: unknown) {
@@ -172,17 +160,31 @@ export default function ReportPage() {
         }
       />
 
-      {!submittedReport && lastReport && (
+      {!submittedReport && savedReports.length > 0 && (
         <div className="mt-6 flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <Radio className="size-4 shrink-0 text-primary" aria-hidden="true" />
             <p className="text-sm text-foreground">
-              You have a recent report{" "}
-              <span className="font-mono font-semibold">{lastReport.reference}</span>. Track its live status.
+              {savedReports.length === 1 ? (
+                <>
+                  You have a recent report{" "}
+                  <span className="font-mono font-semibold">{savedReports[0].reference}</span>. Track its
+                  live status.
+                </>
+              ) : (
+                <>
+                  You have <span className="font-semibold">{savedReports.length} reports</span> from
+                  this device. Track their live status.
+                </>
+              )}
             </p>
           </div>
           <Link
-            href={`/report/track?token=${encodeURIComponent(lastReport.token)}`}
+            href={
+              savedReports.length === 1
+                ? `/report/track?token=${encodeURIComponent(savedReports[0].token)}`
+                : "/report/track"
+            }
             className={buttonVariants({ variant: "default", size: "sm", className: "shrink-0 rounded-full" })}
           >
             Track status

@@ -60,7 +60,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                                  ApplicationEventPublisher applicationEvents,
                                  DispatchEventPublisher events,
                                  StatusHistoryService statusHistory,
-                                 @Value("${rescuelink.assignment.response-timeout-seconds:30}")
+                                 @Value("${rescuelink.assignment.response-timeout-seconds:120}")
                                  int responseTimeoutSeconds) {
         this.assignmentRepository = assignmentRepository;
         this.reservationRepository = reservationRepository;
@@ -114,7 +114,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                 ambulance, saved, AmbulanceStatus.AT_HOSPITAL, AmbulanceStatus.ASSIGNED);
 
         // After commit: tell dashboards, then let Member 5's dispatch jobs start
-        // concurrent TLS delivery and the 30 s response timer.
+        // concurrent TLS delivery and the response timer (2 min by default).
         afterCommit(() -> {
             events.publishAssignmentUpdated(saved);
             applicationEvents.publishEvent(new AssignmentReservedEvent(saved));

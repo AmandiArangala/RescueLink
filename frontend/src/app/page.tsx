@@ -35,7 +35,7 @@ const STEPS = [
   {
     icon: Activity,
     title: "Respond & track",
-    text: "The crew accepts within 30 seconds, and you can follow the status of your report live.",
+    text: "The crew accepts within 2 minutes, and you can follow the status of your report live.",
   },
 ];
 
@@ -112,7 +112,7 @@ export default function Home() {
       {/* Stats band */}
       <section className="border-b bg-background">
         <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-px bg-border px-0 md:grid-cols-4">
-          <Stat value="30 s" label="for a crew to accept" />
+          <Stat value="2 min" label="for a crew to accept" />
           <Stat value="5 s" label="ambulance heartbeat" />
           <Stat value="TLS" label="encrypted dispatch" />
           <Stat value="Live" label="status for reporters" />
@@ -211,7 +211,7 @@ function HeroPreview() {
                 </div>
               </div>
               <span className="flex size-12 items-center justify-center rounded-full border-4 border-foreground text-sm font-semibold">
-                24
+                1:24
               </span>
             </div>
             <div className="flex items-center gap-2 rounded-xl bg-secondary px-3 py-2.5 text-sm">

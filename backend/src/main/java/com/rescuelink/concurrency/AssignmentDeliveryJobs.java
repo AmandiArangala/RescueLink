@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
  * (2 s, 4 s, ...) up to {@code rescuelink.jobs.delivery-max-attempts}, but only
  * while the assignment is still {@code AWAITING_RESPONSE} and inside its
  * response window. After the last failure a {@code DELIVERY_FAILED} alert is
- * raised; the 30 s timeout then frees the ambulance.</p>
+ * raised; the response timeout then frees the ambulance.</p>
  */
 @Service
 public class AssignmentDeliveryJobs {

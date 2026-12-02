@@ -35,6 +35,12 @@ export function secondsUntil(iso: string | null | undefined, now = Date.now()): 
   return Math.max(0, Math.ceil((then - now) / 1000));
 }
 
+/** Countdown text, e.g. 105 -> "1:45", 9 -> "0:09". */
+export function formatCountdown(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
+}
+
 /** Local date and time, e.g. "3 Dec, 14:05:09". */
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";

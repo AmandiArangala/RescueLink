@@ -262,7 +262,7 @@ export default function ReportPage() {
                   <div className="flex items-start gap-3">
                     <Clock className="mt-0.5 size-4 shrink-0 text-foreground" aria-hidden="true" />
                     <div>
-                      <p className="font-medium text-foreground text-xs sm:text-sm">30-second target assignment</p>
+                      <p className="font-medium text-foreground text-xs sm:text-sm">Fast crew response</p>
                       <p className="text-xs text-muted-foreground leading-relaxed">
                         Ready units at hospital are reserved and dispatched immediately.
                       </p>

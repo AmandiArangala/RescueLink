@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Ambulance as AmbulanceIcon,
+  ChevronDown,
   CircleCheck,
+  History,
   Inbox,
   MapPin,
   Phone,
@@ -30,27 +32,37 @@ import { Button } from "@/components/ui/button";
 import {
   cancelReport,
   createAssignment,
+  getReportAssignments,
   isAssignable,
   resolveReport,
   type Ambulance,
   type Assignment,
   type PendingReport,
 } from "@/lib/dispatch";
-import { humanize, reportReference, secondsUntil, timeAgo, TYPE_PRIORITY } from "@/lib/format";
+import {
+  formatCountdown,
+  humanize,
+  reportReference,
+  secondsUntil,
+  timeAgo,
+  TYPE_PRIORITY,
+} from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import type { EmergencyType } from "@/types";
 
-const PRIORITY_RANK = { critical: 0, high: 1, standard: 2 } as const;
+/** A report this recent is highlighted as new. */
+const NEW_FOR_MS = 5 * 60_000;
+/** A report still undispatched after this long moves to "Older reports". */
+const OLDER_AFTER_MS = 60 * 60_000;
 
-/** Critical types first, then the longest-waiting report. */
+/** Newest report first. */
 function queueOrder(a: PendingReport, b: PendingReport): number {
-  const rank =
-    PRIORITY_RANK[TYPE_PRIORITY[a.emergencyType] ?? "standard"] -
-    PRIORITY_RANK[TYPE_PRIORITY[b.emergencyType] ?? "standard"];
-  if (rank !== 0) return rank;
-  return new Date(a.reportedAt).getTime() - new Date(b.reportedAt).getTime();
+  return new Date(b.reportedAt).getTime() - new Date(a.reportedAt).getTime();
 }
+
+const ageMs = (report: PendingReport, now: number) =>
+  now - new Date(report.reportedAt).getTime();
 
 function unavailableReason(ambulance: Ambulance): string | null {
   if (!ambulance.reachable) return "No heartbeat";
@@ -83,6 +95,49 @@ export default function DispatcherOverviewPage() {
   const critical = queue.filter((report) => TYPE_PRIORITY[report.emergencyType] === "critical");
   const closable = data.incidents.filter(
     (report) => !data.assignments.some((assignment) => assignment.reportId === report.id),
+  );
+
+  // Fresh reports stay in the main queue; reports nobody dispatched for over
+  // an hour move to a collapsed "Older reports" section (still dispatchable).
+  const clockReady = now > 0;
+  const recent = clockReady ? queue.filter((r) => ageMs(r, now) < OLDER_AFTER_MS) : queue;
+  const older = clockReady ? queue.filter((r) => ageMs(r, now) >= OLDER_AFTER_MS) : [];
+  const isNew = (report: PendingReport) => clockReady && ageMs(report, now) < NEW_FOR_MS;
+  const newCount = recent.filter(isNew).length;
+
+  const [showOlder, setShowOlder] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  function cancelOlder() {
+    const targets = older;
+    setConfirmClear(false);
+    void run(
+      "cancel-older",
+      async () => {
+        const results = await Promise.allSettled(targets.map((report) => cancelReport(report.id)));
+        await data.reload.reports();
+        const failed = results.filter((result) => result.status === "rejected").length;
+        if (failed > 0) {
+          throw new Error(`${targets.length - failed} older reports cancelled, ${failed} could not be.`);
+        }
+        return `${targets.length} older report${targets.length === 1 ? "" : "s"} cancelled.`;
+      },
+      "Could not cancel the older reports",
+    );
+  }
+
+  const renderReport = (report: PendingReport, overdue = false) => (
+    <QueueItem
+      key={report.id}
+      report={report}
+      now={now}
+      active={report.id === selectedReport?.id}
+      fresh={isNew(report)}
+      overdue={overdue}
+      cancelling={busy === `cancel-${report.id}` || busy === "cancel-older"}
+      onSelect={() => setSelectedReportId(report.id === selectedReport?.id ? null : report.id)}
+      onCancel={() => cancel(report)}
+    />
   );
 
   async function run(key: string, action: () => Promise<string>, failure: string) {
@@ -137,6 +192,14 @@ export default function DispatcherOverviewPage() {
       "Resolve failed",
     );
   }
+
+  // Earlier dispatch attempts for the selected report: shown in the panel, and
+  // units that already declined or ignored it are flagged in the unit picker.
+  const attempts = useReportAttempts(selectedReport?.id ?? null, data.assignments);
+  const failedAttempts = attempts.filter(
+    (attempt) => attempt.status === "DECLINED" || attempt.status === "TIMED_OUT",
+  );
+  const refusedBy = new Map(failedAttempts.map((attempt) => [attempt.ambulanceId, attempt.status]));
 
   const firstError = Object.values(data.errors)[0];
 
@@ -206,8 +269,17 @@ export default function DispatcherOverviewPage() {
       {/* Queue + dispatch */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <Panel
-          title="Incoming reports"
-          description="Critical emergencies first, then the longest wait."
+          title={
+            <span className="flex items-center gap-2">
+              Incoming reports
+              {newCount > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emergency px-2 py-0.5 text-[11px] font-semibold text-emergency-foreground">
+                  {newCount} new
+                </span>
+              )}
+            </span>
+          }
+          description="Newest first. Reports from the last 5 minutes are highlighted."
           bodyClassName="p-2"
         >
           {!data.loaded.reports ? (
@@ -221,68 +293,68 @@ export default function DispatcherOverviewPage() {
               New emergencies appear here the moment they are submitted.
             </EmptyState>
           ) : (
-            <ul className="space-y-1">
-              {queue.map((report) => {
-                const active = report.id === selectedReport?.id;
-                return (
-                  <li key={report.id}>
-                    <div
-                      className={cn(
-                        "group flex items-start gap-3 rounded-xl p-3 transition-colors",
-                        active ? "bg-secondary ring-1 ring-foreground/15" : "hover:bg-secondary/60",
-                      )}
+            <div className="space-y-2">
+              {recent.length > 0 ? (
+                <ul className="space-y-1">{recent.map((report) => renderReport(report))}</ul>
+              ) : (
+                <EmptyState icon={Inbox} title="No new reports" className="py-6">
+                  Nothing reported in the last hour.
+                </EmptyState>
+              )}
+
+              {older.length > 0 && (
+                <div className="rounded-xl border border-dashed">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowOlder((value) => !value)}
+                      aria-expanded={showOlder}
+                      className="flex items-center gap-2 text-sm font-medium"
                     >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedReportId(active ? null : report.id)}
-                        className="flex min-w-0 flex-1 items-start gap-3 text-left"
-                        aria-pressed={active}
-                      >
-                        <EmergencyTypeIcon type={report.emergencyType} />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                            <span className="text-sm font-semibold">
-                              {humanize(report.emergencyType)}
-                            </span>
-                            <span className="font-mono text-xs text-muted-foreground">
-                              {reportReference(report.id)}
-                            </span>
-                            {TYPE_PRIORITY[report.emergencyType] === "critical" && (
-                              <span className="rounded-full bg-emergency-soft px-1.5 py-px text-[10px] font-semibold tracking-wide text-emergency-soft-foreground uppercase">
-                                Critical
-                              </span>
-                            )}
-                          </span>
-                          <span className="mt-0.5 flex items-center gap-1 text-sm text-muted-foreground">
-                            <MapPin className="size-3.5 shrink-0" aria-hidden />
-                            <span className="truncate">{report.locationText}</span>
-                          </span>
-                          {report.description && (
-                            <span className="mt-1 line-clamp-1 block text-xs text-muted-foreground">
-                              {report.description}
-                            </span>
-                          )}
-                        </span>
-                        <span className="tabular shrink-0 text-xs text-muted-foreground">
-                          {timeAgo(report.reportedAt, now)}
-                        </span>
-                      </button>
+                      <ChevronDown
+                        className={cn("size-4 transition-transform", !showOlder && "-rotate-90")}
+                        aria-hidden
+                      />
+                      <History className="size-4 text-muted-foreground" aria-hidden />
+                      Older reports
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
+                        {older.length}
+                      </span>
+                    </button>
+                    {confirmClear ? (
+                      <span className="flex items-center gap-1.5">
+                        <span className="text-xs text-muted-foreground">Cancel all {older.length}?</span>
+                        <Button size="sm" variant="destructive" onClick={cancelOlder}>
+                          Yes, cancel
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setConfirmClear(false)}>
+                          Keep
+                        </Button>
+                      </span>
+                    ) : (
                       <Button
+                        size="sm"
                         variant="ghost"
-                        size="icon-sm"
-                        className="text-muted-foreground opacity-60 group-hover:opacity-100"
-                        title={`Cancel ${reportReference(report.id)}`}
-                        aria-label={`Cancel ${reportReference(report.id)}`}
-                        disabled={busy === `cancel-${report.id}`}
-                        onClick={() => cancel(report)}
+                        className="text-muted-foreground"
+                        disabled={busy === "cancel-older"}
+                        onClick={() => setConfirmClear(true)}
                       >
-                        <X />
+                        {busy === "cancel-older" ? "Cancelling…" : "Cancel all older"}
                       </Button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                    )}
+                  </div>
+                  <p className="px-3 pb-2.5 text-xs text-muted-foreground">
+                    Not dispatched for over an hour. Call the reporter to check whether help is
+                    still needed, then dispatch or cancel.
+                  </p>
+                  {showOlder && (
+                    <ul className="space-y-1 border-t p-1.5">
+                      {older.map((report) => renderReport(report, true))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </Panel>
 
@@ -340,6 +412,8 @@ export default function DispatcherOverviewPage() {
                   )}
                 </dl>
 
+                <PreviousAttempts attempts={failedAttempts} now={now} />
+
                 <div>
                   <p className="mb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                     Choose a unit
@@ -348,6 +422,7 @@ export default function DispatcherOverviewPage() {
                     {data.ambulances.map((unit) => {
                       const reason = unavailableReason(unit);
                       const chosen = unit.id === selectedUnit?.id;
+                      const refused = refusedBy.get(unit.id);
                       return (
                         <button
                           key={unit.id}
@@ -379,6 +454,12 @@ export default function DispatcherOverviewPage() {
                             <span className="block truncate text-xs text-muted-foreground">
                               {unit.displayName}
                             </span>
+                            {refused && (
+                              <span className="mt-0.5 block text-xs font-medium text-emergency-soft-foreground">
+                                {refused === "DECLINED" ? "Declined" : "Did not respond to"} this
+                                report before
+                              </span>
+                            )}
                           </span>
                           {reason ? (
                             <span className="text-xs text-muted-foreground">{reason}</span>
@@ -424,6 +505,155 @@ export default function DispatcherOverviewPage() {
         onResolve={resolve}
       />
     </div>
+  );
+}
+
+/** Dispatch attempts for one report; reloads whenever the active assignments change. */
+function useReportAttempts(reportId: number | null, activeAssignments: Assignment[]): Assignment[] {
+  const [state, setState] = useState<{ reportId: number; attempts: Assignment[] } | null>(null);
+  useEffect(() => {
+    if (reportId === null) return;
+    let cancelled = false;
+    getReportAssignments(reportId)
+      .then((attempts) => {
+        if (!cancelled) setState({ reportId, attempts });
+      })
+      .catch(() => {
+        // Optional context only; the dispatch panel works without it.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reportId, activeAssignments]);
+  return state && state.reportId === reportId ? state.attempts : [];
+}
+
+function PreviousAttempts({ attempts, now }: { attempts: Assignment[]; now: number }) {
+  if (attempts.length === 0) return null;
+  return (
+    <div className="rounded-xl border border-status-pending/40 bg-[color-mix(in_oklch,var(--status-pending)_8%,var(--background))] p-3.5">
+      <p className="flex items-center gap-2 text-sm font-medium">
+        <History className="size-4" aria-hidden />
+        {attempts.length} earlier attempt{attempts.length === 1 ? "" : "s"} failed
+      </p>
+      <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+        {attempts.map((attempt) => (
+          <li key={attempt.id} className="flex justify-between gap-3">
+            <span>
+              <span className="font-medium text-foreground">{attempt.ambulanceId}</span>{" "}
+              {attempt.status === "DECLINED" ? "declined" : "did not respond in time"}
+            </span>
+            <span className="tabular shrink-0">{timeAgo(attempt.respondedAt ?? attempt.assignedAt, now)}</span>
+          </li>
+        ))}
+      </ul>
+      {attempts.length >= 2 && (
+        <p className="mt-2 text-xs font-medium text-foreground">
+          Several units have refused this report. Consider calling the reporter or escalating.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function QueueItem({
+  report,
+  now,
+  active,
+  fresh,
+  overdue,
+  cancelling,
+  onSelect,
+  onCancel,
+}: {
+  report: PendingReport;
+  now: number;
+  active: boolean;
+  fresh: boolean;
+  overdue: boolean;
+  cancelling: boolean;
+  onSelect: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <li>
+      <div
+        className={cn(
+          "group relative flex items-start gap-3 overflow-hidden rounded-xl p-3 transition-colors",
+          active
+            ? "bg-secondary ring-1 ring-foreground/15"
+            : fresh
+              ? "bg-emergency-soft/60 ring-1 ring-emergency/20 hover:bg-emergency-soft"
+              : "hover:bg-secondary/60",
+          overdue && !active && "opacity-80",
+        )}
+      >
+        {fresh && <span className="absolute inset-y-0 left-0 w-1 bg-emergency" aria-hidden />}
+        <button
+          type="button"
+          onClick={onSelect}
+          className="flex min-w-0 flex-1 items-start gap-3 text-left"
+          aria-pressed={active}
+        >
+          <EmergencyTypeIcon type={report.emergencyType} />
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="text-sm font-semibold">{humanize(report.emergencyType)}</span>
+              <span className="font-mono text-xs text-muted-foreground">
+                {reportReference(report.id)}
+              </span>
+              {fresh && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emergency px-1.5 py-px text-[10px] font-semibold tracking-wide text-emergency-foreground uppercase">
+                  <span className="relative flex size-1.5">
+                    <span className="absolute inset-0 rounded-full bg-white animate-rl-ping" />
+                    <span className="relative size-1.5 rounded-full bg-white" />
+                  </span>
+                  New
+                </span>
+              )}
+              {TYPE_PRIORITY[report.emergencyType] === "critical" && (
+                <span className="rounded-full bg-emergency-soft px-1.5 py-px text-[10px] font-semibold tracking-wide text-emergency-soft-foreground uppercase ring-1 ring-emergency/15">
+                  Critical
+                </span>
+              )}
+              {overdue && (
+                <span className="rounded-full bg-secondary px-1.5 py-px text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  Overdue
+                </span>
+              )}
+            </span>
+            <span className="mt-0.5 flex items-center gap-1 text-sm text-muted-foreground">
+              <MapPin className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{report.locationText}</span>
+            </span>
+            {report.description && (
+              <span className="mt-1 line-clamp-1 block text-xs text-muted-foreground">
+                {report.description}
+              </span>
+            )}
+          </span>
+          <span
+            className={cn(
+              "tabular shrink-0 text-xs",
+              fresh ? "font-medium text-emergency-soft-foreground" : "text-muted-foreground",
+            )}
+          >
+            {timeAgo(report.reportedAt, now)}
+          </span>
+        </button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground opacity-60 group-hover:opacity-100"
+          title={`Cancel ${reportReference(report.id)}`}
+          aria-label={`Cancel ${reportReference(report.id)}`}
+          disabled={cancelling}
+          onClick={onCancel}
+        >
+          <X />
+        </Button>
+      </div>
+    </li>
   );
 }
 
@@ -532,11 +762,11 @@ function MissionsPanel({
                         <span
                           className={cn(
                             "tabular inline-flex items-center gap-1 text-xs font-medium",
-                            left <= 10 ? "text-emergency" : "text-muted-foreground",
+                            left <= 20 ? "text-emergency" : "text-muted-foreground",
                           )}
                         >
                           <Timer className="size-3.5" aria-hidden />
-                          0:{String(left).padStart(2, "0")}
+                          {formatCountdown(left)}
                         </span>
                       )}
                       {assignment.status === "ACCEPTED" && assignment.respondedAt && (

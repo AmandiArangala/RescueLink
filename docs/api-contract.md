@@ -60,7 +60,7 @@ WHERE id = ? AND status = 'AT_HOSPITAL' AND reachable = true;
 -- continue only if exactly 1 row changed; create assignment + set report ASSIGNED in the same transaction
 ```
 
-TLS delivery runs after the transaction commits. The response deadline is 30 seconds.
+TLS delivery runs after the transaction commits. The response deadline is 2 minutes (`rescuelink.assignment.response-timeout-seconds`, default 120).
 
 ## 4. Ambulance operator (Member 3)
 
@@ -125,7 +125,7 @@ The server sends a keep-alive every 15 seconds. After reconnecting, the frontend
 | NIO TCP: server M1, client M3       | 9001 | `HELLO` registration; `DELIVERED` and `CONFIRM` ACKs; `APPLY_DECISION` / `APPLY_STATUS` commands. Framing: 4-byte length prefix + UTF-8 JSON |
 | TLS: M2                             | 9443 | Encrypted assignment details sent to the simulator. The simulator acknowledges on TCP |
 | UDP: M4                             | 9002 | Heartbeat every 5 s: `HB\|AMB-02\|42\|1794846600000` (id, sequence, epoch ms). No heartbeat for more than 15 s means Unreachable |
-| ExecutorService + InetAddress: M5   | -    | Concurrent TLS delivery/retry jobs, 30 s assignment timer, 5 s confirmation timer, endpoint resolution |
+| ExecutorService + InetAddress: M5   | -    | Concurrent TLS delivery/retry jobs, 2 min assignment timer, 5 s confirmation timer, endpoint resolution |
 
 TLS code lives in `com.rescuelink.tls`. Ports are configured in `backend/src/main/resources/application.properties` (`rescuelink.*`).
 
@@ -137,7 +137,7 @@ TLS code lives in `com.rescuelink.tls`. Ports are configured in `backend/src/mai
 4. Operator accepts or declines through REST.
 5. Backend forwards the decision over TCP; simulator sends `CONFIRM`.
 6. Neon PostgreSQL is updated and SSE notifies dashboards.
-7. If declined or no response in 30 s, the report returns to `PENDING`.
+7. If declined or no response in 2 minutes, the report returns to `PENDING`.
 8. Operator requests `MISSION_COMPLETED`, then the ambulance goes `RETURNING` → `AT_HOSPITAL`. Dispatcher marks the report `RESOLVED`.
 
 Late or duplicate confirmations are ignored using assignment ID and state checks.

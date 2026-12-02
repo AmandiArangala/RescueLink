@@ -27,7 +27,7 @@ public interface AssignmentService {
     List<AssignmentResponse> historyForReport(Long reportId);
 
     /**
-     * Release a reservation whose operator declined or whose 30s response
+     * Release a reservation whose operator declined or whose response
      * window elapsed (api-contract section 8, step 7). In one transaction the
      * assignment becomes {@code outcome} ({@code DECLINED} or {@code TIMED_OUT}),
      * the report returns to {@code PENDING} and the ambulance returns to

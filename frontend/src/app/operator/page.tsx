@@ -22,7 +22,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiFetch } from "@/lib/api";
 import { subscribeStream } from "@/lib/events";
-import { humanize, reportReference, secondsUntil, timeAgo } from "@/lib/format";
+import { formatCountdown, humanize, reportReference, secondsUntil, timeAgo } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { createRefresher, pageVisible, type Refresher } from "@/lib/refresher";
 import { useSession } from "@/lib/session";
@@ -30,7 +30,8 @@ import { operatorStream } from "@/lib/streams";
 import { cn } from "@/lib/utils";
 import type { ActionResponse, AmbulanceStatus, OperatorCurrentResponse } from "@/types";
 
-const RESPONSE_WINDOW_S = 30;
+/** Fallback response window when an assignment has no start time (backend default: 2 min). */
+const RESPONSE_WINDOW_S = 120;
 /** Give up waiting for the simulator's confirmation after this long (backend times out at 5 s). */
 const CONFIRM_WAIT_MS = 7_000;
 
@@ -233,7 +234,7 @@ function CrewConsole({ ambulanceId, crewName }: { ambulanceId: string; crewName:
             <h1 className="mt-5 text-xl font-semibold tracking-tight">Standing by</h1>
             <p className="mt-1 max-w-sm text-sm text-muted-foreground">
               {status === "AT_HOSPITAL"
-                ? "Ready for dispatch. A new assignment will appear here instantly with a 30-second response window."
+                ? "Ready for dispatch. A new assignment will appear here instantly with a 2-minute response window."
                 : `Unit is ${humanize(status).toLowerCase()}. Update the vehicle status when you are ready again.`}
             </p>
           </section>
@@ -279,7 +280,9 @@ function CrewConsole({ ambulanceId, crewName }: { ambulanceId: string; crewName:
                     )}
                   </div>
                 </div>
-                {awaiting && secondsLeft !== null && <Countdown seconds={secondsLeft} />}
+                {awaiting && secondsLeft !== null && (
+                  <Countdown seconds={secondsLeft} total={windowSeconds(assignment?.assignedAt, assignment?.responseDeadline)} />
+                )}
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
@@ -359,13 +362,20 @@ function CrewConsole({ ambulanceId, crewName }: { ambulanceId: string; crewName:
   );
 }
 
-function Countdown({ seconds }: { seconds: number }) {
+function windowSeconds(assignedAt?: string, deadline?: string): number {
+  const start = assignedAt ? new Date(assignedAt).getTime() : NaN;
+  const end = deadline ? new Date(deadline).getTime() : NaN;
+  const total = Math.round((end - start) / 1000);
+  return Number.isFinite(total) && total > 0 ? total : RESPONSE_WINDOW_S;
+}
+
+function Countdown({ seconds, total }: { seconds: number; total: number }) {
   const radius = 26;
   const circumference = 2 * Math.PI * radius;
-  const progress = Math.min(1, seconds / RESPONSE_WINDOW_S);
-  const urgent = seconds <= 10;
+  const progress = Math.min(1, seconds / total);
+  const urgent = seconds <= 20;
   return (
-    <div className="relative flex size-16 shrink-0 items-center justify-center" role="timer" aria-label={`${seconds} seconds left to respond`}>
+    <div className="relative flex size-20 shrink-0 items-center justify-center" role="timer" aria-label={`${seconds} seconds left to respond`}>
       <svg viewBox="0 0 64 64" className="absolute inset-0 -rotate-90" aria-hidden>
         <circle cx="32" cy="32" r={radius} fill="none" strokeWidth="5" className="stroke-secondary" />
         <circle
@@ -380,7 +390,7 @@ function Countdown({ seconds }: { seconds: number }) {
           className={cn("transition-[stroke-dashoffset] duration-1000 ease-linear", urgent ? "stroke-emergency" : "stroke-foreground")}
         />
       </svg>
-      <span className={cn("tabular text-lg font-semibold", urgent && "text-emergency")}>{seconds}</span>
+      <span className={cn("tabular text-base font-semibold", urgent && "text-emergency")}>{formatCountdown(seconds)}</span>
     </div>
   );
 }

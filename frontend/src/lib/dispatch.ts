@@ -63,6 +63,11 @@ export function getAssignments(activeOnly = true): Promise<Assignment[]> {
   return apiFetch<Assignment[]>(`/assignments?active=${activeOnly}`);
 }
 
+/** GET /reports/{id}/assignments - every dispatch attempt for one report, newest first. */
+export function getReportAssignments(reportId: number): Promise<Assignment[]> {
+  return apiFetch<Assignment[]>(`/reports/${reportId}/assignments`);
+}
+
 /** POST /assignments - reserve a reachable ambulance for a pending report. */
 export function createAssignment(reportId: number, ambulanceId: string): Promise<Assignment> {
   return apiFetch<Assignment>("/assignments", {

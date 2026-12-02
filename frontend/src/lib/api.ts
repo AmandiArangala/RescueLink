@@ -44,9 +44,16 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return res.json() as Promise<T>;
 }
 
-/** Token for the SSE stream URL (EventSource cannot send headers). */
-export function eventStreamToken(): string | null {
-  return readSession()?.token ?? null;
+/**
+ * A fresh 60-second token for the SSE stream URL (EventSource cannot send
+ * headers). The long-lived login token never goes in a URL. Null when signed out.
+ */
+export async function fetchStreamToken(): Promise<string | null> {
+  if (!readSession()) return null;
+  const { token } = await apiFetch<{ token: string; expiresAt: string }>("/auth/stream-token", {
+    method: "POST",
+  });
+  return token;
 }
 
 export class ApiError extends Error {

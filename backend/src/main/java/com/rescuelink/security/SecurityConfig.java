@@ -19,6 +19,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
@@ -27,6 +28,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -44,7 +46,8 @@ import java.util.Objects;
  *
  * <p>Paths are relative to the {@code /api} context path. Clients send
  * {@code Authorization: Bearer <token>}; the SSE stream (EventSource cannot set
- * headers) may pass {@code ?access_token=} instead.</p>
+ * headers) passes a 60-second stream token ({@code POST /auth/stream-token}) as
+ * {@code ?access_token=} instead; see {@link StreamTokenFilter}.</p>
  */
 @Configuration
 public class SecurityConfig {
@@ -53,10 +56,22 @@ public class SecurityConfig {
     private static final String OPERATOR = "OPERATOR";
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenService tokens)
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtTokenService tokens,
+            @Value("${rescuelink.reports.max-per-client:10}") int maxReportsPerClient,
+            @Value("${rescuelink.reports.rate-window:10m}") Duration reportRateWindow)
             throws Exception {
-        DefaultBearerTokenResolver bearerTokens = new DefaultBearerTokenResolver();
-        bearerTokens.setAllowUriQueryParameter(true);
+        // Tokens come from the Authorization header, except on the SSE stream
+        // (EventSource cannot set headers), which may pass ?access_token=.
+        // StreamTokenFilter then requires that URL token to be a short-lived
+        // stream token, and refuses stream tokens anywhere else.
+        DefaultBearerTokenResolver headerTokens = new DefaultBearerTokenResolver();
+        DefaultBearerTokenResolver streamTokens = new DefaultBearerTokenResolver();
+        streamTokens.setAllowUriQueryParameter(true);
+        BearerTokenResolver bearerTokens = request -> StreamTokenFilter.isEventStream(request)
+                ? streamTokens.resolve(request)
+                : headerTokens.resolve(request);
 
         http
                 .csrf(csrf -> csrf.disable())
@@ -100,7 +115,11 @@ public class SecurityConfig {
                         .accessDeniedHandler((request, response, ex) ->
                                 writeError(response, HttpServletResponse.SC_FORBIDDEN,
                                         "FORBIDDEN_ROLE", "Your account cannot use this feature")))
-                .addFilterAfter(new RoleHeaderBridgeFilter(), BearerTokenAuthenticationFilter.class);
+                .addFilterAfter(new RoleHeaderBridgeFilter(), BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(new StreamTokenFilter(), RoleHeaderBridgeFilter.class)
+                // Public report submission: cap per client so the queue cannot be flooded.
+                .addFilterBefore(new ReportRateLimitFilter(maxReportsPerClient, reportRateWindow),
+                        BearerTokenAuthenticationFilter.class);
         return http.build();
     }
 

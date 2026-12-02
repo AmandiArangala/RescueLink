@@ -43,30 +43,30 @@ public final class AmbulanceState {
             return status;
         }
 
+        // The backend validates every operator status action against the
+        // authoritative database before sending it here, so it is the source of
+        // truth. This in-memory state can legitimately differ from it - most
+        // commonly after the simulator restarts and resets to AT_HOSPITAL while
+        // the ambulance was mid-mission. Follow the backend's commanded target
+        // rather than rejecting a local mismatch (which stranded the unit as
+        // INVALID_STATE and left it un-assignable).
+        status = targetStatusFor(action);
+        processedActionIds.add(actionId);
+        return status;
+    }
+
+    /** The ambulance status each operator status action moves the unit to. */
+    private static String targetStatusFor(String action) throws InvalidTransitionException {
         switch (action) {
             case "MISSION_COMPLETED":
-                if (!"ON_EMERGENCY".equals(status)) {
-                    throw new InvalidTransitionException("MISSION_COMPLETED requires ON_EMERGENCY");
-                }
-                status = "RETURNING";
-                break;
+                return "RETURNING";
             case "AT_HOSPITAL":
-                if (!"RETURNING".equals(status) && !"OUT_OF_SERVICE".equals(status)) {
-                    throw new InvalidTransitionException("AT_HOSPITAL requires RETURNING or OUT_OF_SERVICE");
-                }
-                status = "AT_HOSPITAL";
-                break;
+                return "AT_HOSPITAL";
             case "OUT_OF_SERVICE":
-                if (!"AT_HOSPITAL".equals(status)) {
-                    throw new InvalidTransitionException("OUT_OF_SERVICE requires AT_HOSPITAL");
-                }
-                status = "OUT_OF_SERVICE";
-                break;
+                return "OUT_OF_SERVICE";
             default:
                 throw new InvalidTransitionException("unknown status action " + action);
         }
-        processedActionIds.add(actionId);
-        return status;
     }
 
     public synchronized String status() {

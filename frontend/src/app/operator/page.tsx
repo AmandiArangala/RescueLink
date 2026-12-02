@@ -1,46 +1,57 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Ambulance,
   Check,
-  Clock3,
+  CircleCheck,
+  Hospital,
   MapPin,
+  Navigation,
   Phone,
+  PowerOff,
   Radio,
-  RefreshCw,
+  ShieldCheck,
   X,
 } from "lucide-react";
+import { EmergencyTypeIcon } from "@/components/emergency-type-icon";
+import { Dot } from "@/components/live-indicator";
 import { LiveNotifications } from "@/components/live-notifications";
-import { PageHeader } from "@/components/page-header";
+import { Notice, Skeleton } from "@/components/staff/console-ui";
 import { StatusBadge } from "@/components/status-badge";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ApiError, apiFetch } from "@/lib/api";
-import { subscribe } from "@/lib/events";
+import { subscribeStream } from "@/lib/events";
+import { humanize, reportReference, secondsUntil, timeAgo } from "@/lib/format";
+import { useNow } from "@/lib/hooks";
+import { createRefresher, pageVisible, type Refresher } from "@/lib/refresher";
 import { useSession } from "@/lib/session";
-import type {
-  ActionResponse,
-  AmbulanceStatus,
-  OperatorCurrentResponse,
-} from "@/types";
+import { operatorStream } from "@/lib/streams";
+import { cn } from "@/lib/utils";
+import type { ActionResponse, AmbulanceStatus, OperatorCurrentResponse } from "@/types";
 
-/** This ambulance's live stream (shared by the dashboard and its notifications). */
-const operatorStream = (ambulanceId: string) =>
-  `/events?role=OPERATOR&ambulanceId=${encodeURIComponent(ambulanceId)}`;
+const RESPONSE_WINDOW_S = 30;
+/** Give up waiting for the simulator's confirmation after this long (backend times out at 5 s). */
+const CONFIRM_WAIT_MS = 7_000;
+
+type StatusAction = "MISSION_COMPLETED" | "AT_HOSPITAL" | "OUT_OF_SERVICE";
 
 export default function OperatorPage() {
-  // The ambulance comes from the operator's login (src/proxy.ts keeps other
-  // roles and signed-out visitors away from this page).
+  // The ambulance comes from the operator's login (the shell only renders this
+  // page for a signed-in operator).
   const session = useSession();
   if (!session || session.role !== "OPERATOR" || !session.ambulanceId) {
-    return <div className="mx-auto max-w-6xl px-4 py-10">Loading operator console...</div>;
+    // Server render and the first browser paint, before the session cookie is read.
+    return (
+      <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8" aria-busy="true">
+        <Skeleton className="h-24 rounded-2xl" />
+        <Skeleton className="h-80 rounded-2xl" />
+      </div>
+    );
   }
-  // Keyed by ambulance so a different operator signing in never sees the
-  // previous unit's data (Next.js keeps page state between visits).
+  // Keyed by ambulance so a different operator never sees the previous unit's data.
   return (
-    <OperatorDashboard
+    <CrewConsole
       key={session.ambulanceId}
       ambulanceId={session.ambulanceId}
       crewName={session.displayName}
@@ -48,323 +59,436 @@ export default function OperatorPage() {
   );
 }
 
-function OperatorDashboard({ ambulanceId, crewName }: { ambulanceId: string; crewName: string }) {
+function errorMessage(caught: unknown, fallback: string): string {
+  if (caught instanceof ApiError) {
+    const body = caught.body as Record<string, unknown> | null;
+    if (body && typeof body === "object" && typeof body.message === "string") return body.message;
+    return caught.message;
+  }
+  return fallback;
+}
+
+function CrewConsole({ ambulanceId, crewName }: { ambulanceId: string; crewName: string }) {
+  const stream = operatorStream(ambulanceId);
+  const now = useNow(1000);
+
   const [current, setCurrent] = useState<OperatorCurrentResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [waiting, setWaiting] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  /** An action sent to the ambulance, waiting for its confirmation. */
+  const [pending, setPending] = useState<string | null>(null);
+  const refresher = useRef<Refresher | null>(null);
+  const pendingTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    const r = createRefresher(async () => {
+      try {
+        const data = await apiFetch<OperatorCurrentResponse>(
+          `/operator/${encodeURIComponent(ambulanceId)}/current`,
+          { cache: "no-store" },
+        );
+        setCurrent(data);
+        setError(null);
+      } catch (caught) {
+        // Keep showing the last good state; just report the failure.
+        setError(errorMessage(caught, "Could not reach the RescueLink backend."));
+      }
+    }, 150);
+    refresher.current = r;
+    queueMicrotask(() => void r.now());
+
+    let live = false;
+    let lastLoad = Date.now();
+    const load = () => {
+      lastLoad = Date.now();
+      void r.now();
+    };
+
+    const unsubscribe = subscribeStream(stream, {
+      onEvent: (_data, eventName) => {
+        if (eventName === "assignment.updated" || eventName === "ambulance.updated" || eventName === "alert") {
+          // The ambulance answered (or something changed): stop waiting.
+          setPending(null);
+        }
+        lastLoad = Date.now();
+        r.soon();
+      },
+      onReconnect: load,
+      onStatus: (status) => {
+        live = status === "live";
+      },
+    });
+
+    // Safety net only: every 10 s while the live stream is down, 60 s while it is up.
+    const poll = window.setInterval(() => {
+      if (!pageVisible()) return;
+      if (Date.now() - lastLoad >= (live ? 60_000 : 10_000)) load();
+    }, 5_000);
+    const onVisible = () => {
+      if (pageVisible()) load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      unsubscribe();
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+      r.cancel();
+      refresher.current = null;
+      if (pendingTimer.current !== null) window.clearTimeout(pendingTimer.current);
+    };
+  }, [ambulanceId, stream]);
 
   const assignment = current?.assignment ?? current?.currentAssignment ?? null;
   const report = current?.report ?? current?.currentReport ?? null;
-  const ambulance = current?.ambulance;
+  const ambulance = current?.ambulance ?? null;
+  const status = ambulance?.status as AmbulanceStatus | undefined;
 
-  // `background` refreshes (SSE + the 5s poll) update the data in place without
-  // toggling the loading skeleton, so the mission card does not blink every few
-  // seconds. Only the first load and the manual refresh show loading state.
-  const loadCurrent = useCallback(async (background = false) => {
-    if (!background) setLoading(true);
-    setError("");
+  async function send(path: "decision" | "status", body: object, waitingFor: string) {
+    setSubmitting(true);
+    setError(null);
     try {
-      const data = await apiFetch<OperatorCurrentResponse>(
-        `/operator/${encodeURIComponent(ambulanceId)}/current`,
-        { cache: "no-store" },
-      );
-      setCurrent(data);
+      await apiFetch<ActionResponse>(`/operator/${encodeURIComponent(ambulanceId)}/${path}`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      setPending(waitingFor);
+      if (pendingTimer.current !== null) window.clearTimeout(pendingTimer.current);
+      pendingTimer.current = window.setTimeout(() => {
+        setPending(null);
+        void refresher.current?.now();
+      }, CONFIRM_WAIT_MS);
     } catch (caught) {
-      setError(
-        caught instanceof ApiError
-          ? caught.body && typeof caught.body === "object" &&
-            typeof (caught.body as Record<string, unknown>).message === "string"
-            ? (caught.body as Record<string, string>).message
-            : caught.message
-          : "Could not reach the RescueLink backend.",
-      );
-      // Keep the last good data visible on a transient background failure;
-      // only clear on an explicit (foreground) load.
-      if (!background) setCurrent(null);
+      setError(errorMessage(caught, "The action could not be sent."));
+      void refresher.current?.now();
     } finally {
-      if (!background) setLoading(false);
+      setSubmitting(false);
     }
-  }, [ambulanceId]);
+  }
 
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => void loadCurrent());
-    return () => window.cancelAnimationFrame(frame);
-  }, [loadCurrent]);
-
-  useEffect(() => {
-    return subscribe(
-      operatorStream(ambulanceId),
-      () => {
-        setWaiting("");
-        void loadCurrent(true);
-      },
-      () => void loadCurrent(true),
+  const decide = (decision: "ACCEPT" | "DECLINE") =>
+    assignment &&
+    void send(
+      "decision",
+      { assignmentId: assignment.id, decision },
+      decision === "ACCEPT" ? "Confirming acceptance with the ambulance…" : "Sending decline…",
     );
-  }, [ambulanceId, loadCurrent]);
+  const setStatus = (action: StatusAction, label: string) =>
+    void send("status", { action }, `${label}: waiting for the ambulance to confirm…`);
 
-  // Poll as a fallback to SSE so the vehicle status (and which mission controls
-  // are enabled) always reflect the live backend state and never go stale -
-  // otherwise an action invalid for the real status is rejected as INVALID_STATE.
-  useEffect(() => {
-    const id = window.setInterval(() => void loadCurrent(true), 5000);
-    return () => window.clearInterval(id);
-  }, [loadCurrent]);
-
-  useEffect(() => {
-    if (!assignment?.responseDeadline) {
-      return;
-    }
-    const update = () => {
-      const remaining = Math.max(
-        0,
-        Math.ceil((new Date(assignment.responseDeadline!).getTime() - Date.now()) / 1000),
-      );
-      setSecondsLeft(remaining);
-    };
-    const initial = window.requestAnimationFrame(update);
-    const timer = window.setInterval(update, 1000);
-    return () => {
-      window.cancelAnimationFrame(initial);
-      window.clearInterval(timer);
-    };
-  }, [assignment?.responseDeadline]);
-
-  async function sendDecision(decision: "ACCEPT" | "DECLINE") {
-    if (!assignment) return;
-    setSubmitting(true);
-    setError("");
-    setWaiting("Waiting for simulator...");
-    try {
-      await apiFetch<ActionResponse>(`/operator/${encodeURIComponent(ambulanceId)}/decision`, {
-        method: "POST",
-        body: JSON.stringify({ assignmentId: assignment.id, decision }),
-      });
-      window.setTimeout(() => {
-        setWaiting((value) => value === "Waiting for simulator..." ? "" : value);
-      }, 5_500);
-    } catch (caught) {
-      setWaiting("");
-      setError(caught instanceof ApiError ? caught.message : "Decision could not be submitted.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function sendStatus(action: "MISSION_COMPLETED" | "AT_HOSPITAL" | "OUT_OF_SERVICE") {
-    setSubmitting(true);
-    setError("");
-    setWaiting("Waiting for simulator...");
-    try {
-      await apiFetch<ActionResponse>(`/operator/${encodeURIComponent(ambulanceId)}/status`, {
-        method: "POST",
-        body: JSON.stringify({ action }),
-      });
-    } catch (caught) {
-      setWaiting("");
-      setError(caught instanceof ApiError ? caught.message : "Status action could not be submitted.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  const statusActions = useMemo(() => {
-    const status = ambulance?.status as AmbulanceStatus | undefined;
-    return [
-      {
-        action: "MISSION_COMPLETED" as const,
-        label: "Mission complete",
-        enabled: status === "ON_EMERGENCY",
-      },
-      {
-        action: "AT_HOSPITAL" as const,
-        label: "At hospital",
-        enabled: status === "RETURNING" || status === "OUT_OF_SERVICE",
-      },
-      {
-        action: "OUT_OF_SERVICE" as const,
-        label: "Out of service",
-        enabled: status === "AT_HOSPITAL",
-      },
-    ];
-  }, [ambulance?.status]);
+  const busy = submitting || pending !== null;
+  const awaiting = assignment?.status === "AWAITING_RESPONSE";
+  const accepted = assignment?.status === "ACCEPTED";
+  const secondsLeft = awaiting ? secondsUntil(assignment?.responseDeadline, now) : null;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-      <PageHeader
-        title="Operator console"
-        description="Assignment and vehicle controls"
-        actions={
-          <Button variant="outline" size="icon" onClick={() => void loadCurrent()} aria-label="Refresh">
-            <RefreshCw className={loading ? "animate-spin" : ""} />
-          </Button>
-        }
-      />
-
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2">
-          <span className="flex size-9 items-center justify-center rounded-md bg-secondary text-primary">
-            <Ambulance className="size-4.5" aria-hidden />
+    <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
+      {/* Unit strip */}
+      <div className="flex flex-col gap-4 rounded-2xl bg-background p-5 shadow-xs ring-1 ring-border sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-4">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
+            <Ambulance className="size-6" aria-hidden />
           </span>
           <div>
-            <p className="text-sm font-semibold">{ambulanceId}</p>
-            <p className="text-xs text-muted-foreground">{crewName || "Signed-in crew"}</p>
+            <p className="text-xl font-semibold tracking-tight">{ambulanceId}</p>
+            <p className="text-sm text-muted-foreground">{crewName || "Signed-in crew"}</p>
           </div>
         </div>
-        {ambulance && (
-          <div className="flex items-center gap-2">
+        {ambulance ? (
+          <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={ambulance.status} />
-            <StatusBadge status={ambulance.reachable ? "REACHABLE" : "UNREACHABLE"} />
+            <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium">
+              <Dot
+                className={ambulance.reachable ? "bg-status-available" : "bg-status-critical"}
+                ping={ambulance.reachable}
+              />
+              {ambulance.reachable ? "Heartbeat OK" : "No heartbeat"}
+            </span>
           </div>
+        ) : (
+          <Skeleton className="h-6 w-48" />
         )}
       </div>
 
-      {error && (
-        <div role="alert" className="mt-6 border-l-4 border-status-critical bg-emergency-soft px-4 py-3 text-sm text-emergency-soft-foreground">
-          {error}
+      {error && <Notice tone="error">{error}</Notice>}
+      {pending && (
+        <div
+          role="status"
+          className="flex items-center gap-3 rounded-xl bg-secondary px-4 py-3 text-sm font-medium"
+        >
+          <Radio className="size-4 animate-pulse text-status-pending" aria-hidden />
+          {pending}
         </div>
       )}
 
-      {waiting && (
-        <div role="status" className="mt-6 flex items-center gap-2 border-y border-border py-3 text-sm font-medium">
-          <Radio className="size-4 animate-pulse" aria-hidden />
-          {waiting}
-        </div>
-      )}
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_340px]">
-        <Card className="relative overflow-hidden border-0 ring-1 ring-foreground/10">
-          {assignment?.status === "AWAITING_RESPONSE" && (
-            <div className="absolute inset-y-0 left-0 w-1 bg-emergency" aria-hidden />
-          )}
-          <CardHeader className="border-b">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  {assignment ? "Incoming mission" : "No active assignment"}
-                </p>
-                <CardTitle className="mt-2 text-xl">
-                  {assignment && report ? report.emergencyType : "Unit standing by"}
-                </CardTitle>
-              </div>
-              {assignment && <StatusBadge status={assignment.status} />}
-            </div>
-          </CardHeader>
-          <CardContent className="py-6">
-            {loading && !current ? (
-              <div className="h-44 animate-pulse rounded-lg bg-muted" />
-            ) : !assignment || !report ? (
-              <div className="flex min-h-44 flex-col items-center justify-center text-center">
-                <Ambulance className="size-8 text-muted-foreground" aria-hidden />
-                <p className="mt-3 font-medium">No emergency assigned</p>
-                <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                  Assignment details will appear here and update automatically.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <Detail label="Location" value={report.locationText} icon={MapPin} />
-                  <Detail label="Reporter" value={report.reporterPhone || "Not provided"} icon={Phone} />
-                </div>
-                {report.description && (
-                  <div className="mt-5 border-t pt-5">
-                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                      Situation
-                    </p>
-                    <p className="mt-2 text-sm leading-relaxed">{report.description}</p>
-                  </div>
-                )}
-
-                {assignment.status === "AWAITING_RESPONSE" && (
-                  <div className="mt-6 border-t pt-5">
-                    <div className="flex items-end justify-between gap-4">
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Clock3 className="size-4" aria-hidden />
-                        Response window
-                      </div>
-                      <span className="font-mono text-3xl font-semibold tabular-nums">
-                        {secondsLeft === null
-                          ? "--"
-                          : `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`}
-                      </span>
-                    </div>
-                    <div className="mt-4 grid grid-cols-2 gap-3">
-                      <Button
-                        variant="emergency"
-                        size="xl"
-                        disabled={submitting || secondsLeft === 0}
-                        onClick={() => void sendDecision("ACCEPT")}
-                      >
-                        <Check aria-hidden />
-                        Accept
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="xl"
-                        disabled={submitting || secondsLeft === 0}
-                        onClick={() => void sendDecision("DECLINE")}
-                      >
-                        <X aria-hidden />
-                        Decline
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        {/* Mission card */}
+        {current === null ? (
+          <Skeleton className="h-80 rounded-2xl" />
+        ) : !assignment || !report ? (
+          <section className="flex min-h-80 flex-col items-center justify-center rounded-2xl bg-background p-8 text-center shadow-xs ring-1 ring-border">
+            <span className="relative flex size-16 items-center justify-center rounded-full bg-secondary">
+              <ShieldCheck className="size-7 text-muted-foreground" aria-hidden />
+            </span>
+            <h1 className="mt-5 text-xl font-semibold tracking-tight">Standing by</h1>
+            <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+              {status === "AT_HOSPITAL"
+                ? "Ready for dispatch. A new assignment will appear here instantly with a 30-second response window."
+                : `Unit is ${humanize(status).toLowerCase()}. Update the vehicle status when you are ready again.`}
+            </p>
+          </section>
+        ) : (
+          <section
+            className={cn(
+              "relative overflow-hidden rounded-2xl bg-background shadow-xs ring-1",
+              awaiting ? "ring-2 ring-emergency/60" : "ring-border",
             )}
-          </CardContent>
-        </Card>
-
-        <Card className="h-fit border-0 bg-secondary/60 ring-1 ring-foreground/10">
-          <CardHeader className="border-b">
-            <div className="flex items-center justify-between">
-              <CardTitle>Mission controls</CardTitle>
-              {ambulance && <Badge variant="outline">{ambulance.id}</Badge>}
+          >
+            <div
+              className={cn(
+                "flex items-center justify-between gap-4 px-6 py-4",
+                awaiting ? "bg-emergency text-emergency-foreground" : "border-b",
+              )}
+            >
+              <div className="flex items-center gap-2.5">
+                {awaiting ? (
+                  <span className="relative flex size-2.5">
+                    <span className="absolute inset-0 rounded-full bg-white animate-rl-ping" />
+                    <span className="relative size-2.5 rounded-full bg-white" />
+                  </span>
+                ) : (
+                  <Navigation className="size-4" aria-hidden />
+                )}
+                <p className="text-sm font-semibold tracking-wide uppercase">
+                  {awaiting ? "Incoming emergency" : accepted ? "Active mission" : humanize(assignment.status)}
+                </p>
+              </div>
+              <span className={cn("font-mono text-xs", awaiting ? "text-white/80" : "text-muted-foreground")}>
+                {reportReference(report.id)}
+              </span>
             </div>
-          </CardHeader>
-          <CardContent className="space-y-2 py-4">
-            {statusActions.map((item) => (
-              <Button
-                key={item.action}
-                variant={item.action === "OUT_OF_SERVICE" ? "destructive" : "secondary"}
-                className="w-full justify-between"
-                disabled={!item.enabled || submitting}
-                onClick={() => void sendStatus(item.action)}
-              >
-                {item.label}
-                {item.enabled ? <Check className="size-4" /> : <span className="text-xs text-muted-foreground">Locked</span>}
-              </Button>
-            ))}
-          </CardContent>
-        </Card>
+
+            <div className="space-y-6 p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-4">
+                  <EmergencyTypeIcon type={report.emergencyType} size="lg" />
+                  <div>
+                    <h1 className="text-2xl font-semibold tracking-tight">{humanize(report.emergencyType)}</h1>
+                    {report.reportedAt && (
+                      <p className="text-sm text-muted-foreground">Reported {timeAgo(report.reportedAt, now)}</p>
+                    )}
+                  </div>
+                </div>
+                {awaiting && secondsLeft !== null && <Countdown seconds={secondsLeft} />}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <InfoTile icon={MapPin} label="Location">
+                  {report.locationText}
+                  <a
+                    className="mt-1 block text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(report.locationText)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open in Maps
+                  </a>
+                </InfoTile>
+                <InfoTile icon={Phone} label="Caller">
+                  {report.reporterPhone ? (
+                    <a className="hover:underline" href={`tel:${report.reporterPhone}`}>
+                      {report.reporterPhone}
+                    </a>
+                  ) : (
+                    "Not provided"
+                  )}
+                </InfoTile>
+              </div>
+
+              {report.description && (
+                <div className="rounded-xl bg-secondary/70 p-4">
+                  <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                    Situation
+                  </p>
+                  <p className="mt-1.5 text-sm leading-relaxed">{report.description}</p>
+                </div>
+              )}
+
+              {awaiting && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Button
+                    variant="emergency"
+                    size="xl"
+                    className="h-14 text-base"
+                    disabled={busy || secondsLeft === 0}
+                    onClick={() => decide("ACCEPT")}
+                  >
+                    <Check aria-hidden /> Accept
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="xl"
+                    className="h-14 text-base"
+                    disabled={busy || secondsLeft === 0}
+                    onClick={() => decide("DECLINE")}
+                  >
+                    <X aria-hidden /> Decline
+                  </Button>
+                </div>
+              )}
+
+              {accepted && (
+                <Button
+                  size="xl"
+                  className="h-14 w-full text-base"
+                  disabled={busy || status !== "ON_EMERGENCY"}
+                  onClick={() => setStatus("MISSION_COMPLETED", "Mission complete")}
+                >
+                  <CircleCheck aria-hidden /> Mission complete
+                </Button>
+              )}
+            </div>
+          </section>
+        )}
+
+        <VehicleStatus status={status} busy={busy} onAction={setStatus} />
       </div>
 
-      <LiveNotifications stream={operatorStream(ambulanceId)} role="OPERATOR" />
+      <LiveNotifications stream={stream} role="OPERATOR" />
     </div>
   );
 }
 
-function Detail({
-  label,
-  value,
+function Countdown({ seconds }: { seconds: number }) {
+  const radius = 26;
+  const circumference = 2 * Math.PI * radius;
+  const progress = Math.min(1, seconds / RESPONSE_WINDOW_S);
+  const urgent = seconds <= 10;
+  return (
+    <div className="relative flex size-16 shrink-0 items-center justify-center" role="timer" aria-label={`${seconds} seconds left to respond`}>
+      <svg viewBox="0 0 64 64" className="absolute inset-0 -rotate-90" aria-hidden>
+        <circle cx="32" cy="32" r={radius} fill="none" strokeWidth="5" className="stroke-secondary" />
+        <circle
+          cx="32"
+          cy="32"
+          r={radius}
+          fill="none"
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - progress)}
+          className={cn("transition-[stroke-dashoffset] duration-1000 ease-linear", urgent ? "stroke-emergency" : "stroke-foreground")}
+        />
+      </svg>
+      <span className={cn("tabular text-lg font-semibold", urgent && "text-emergency")}>{seconds}</span>
+    </div>
+  );
+}
+
+function InfoTile({
   icon: Icon,
+  label,
+  children,
 }: {
-  label: string;
-  value: string;
   icon: typeof MapPin;
+  label: string;
+  children: ReactNode;
 }) {
   return (
-    <div className="flex gap-3">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-secondary">
-        <Icon className="size-4" aria-hidden />
-      </span>
+    <div className="flex gap-3 rounded-xl border p-4">
+      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
       <div className="min-w-0">
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{label}</p>
-        <p className="mt-1 break-words text-sm font-medium">{value}</p>
+        <p className="text-xs text-muted-foreground">{label}</p>
+        <div className="mt-0.5 text-sm font-medium break-words">{children}</div>
       </div>
     </div>
+  );
+}
+
+const STEPS: { status: AmbulanceStatus; label: string }[] = [
+  { status: "AT_HOSPITAL", label: "At hospital" },
+  { status: "ASSIGNED", label: "Assigned" },
+  { status: "ON_EMERGENCY", label: "On emergency" },
+  { status: "RETURNING", label: "Returning" },
+];
+
+function VehicleStatus({
+  status,
+  busy,
+  onAction,
+}: {
+  status: AmbulanceStatus | undefined;
+  busy: boolean;
+  onAction: (action: StatusAction, label: string) => void;
+}) {
+  const currentIndex = STEPS.findIndex((step) => step.status === status);
+  const canReturn = status === "RETURNING" || status === "OUT_OF_SERVICE";
+  return (
+    <section className="rounded-2xl bg-background shadow-xs ring-1 ring-border">
+      <header className="border-b px-5 py-4">
+        <h2 className="text-[15px] font-semibold tracking-tight">Vehicle status</h2>
+        <p className="text-sm text-muted-foreground">Each change is confirmed by the ambulance.</p>
+      </header>
+      <div className="p-5">
+        {status === "OUT_OF_SERVICE" ? (
+          <div className="flex items-center gap-3 rounded-xl bg-secondary p-3 text-sm font-medium">
+            <PowerOff className="size-4 text-muted-foreground" aria-hidden /> Out of service
+          </div>
+        ) : (
+          <ol className="space-y-0">
+            {STEPS.map((step, index) => {
+              const done = currentIndex > index;
+              const active = currentIndex === index;
+              return (
+                <li key={step.status} className="relative flex items-center gap-3 pb-4 last:pb-0">
+                  {index < STEPS.length - 1 && (
+                    <span
+                      className={cn("absolute top-6 left-[11px] h-[calc(100%-16px)] w-0.5", done ? "bg-foreground" : "bg-border")}
+                      aria-hidden
+                    />
+                  )}
+                  <span
+                    className={cn(
+                      "relative z-10 flex size-6 items-center justify-center rounded-full border-2 text-[10px] font-semibold",
+                      active && "border-foreground bg-foreground text-background",
+                      done && "border-foreground bg-background text-foreground",
+                      !active && !done && "border-border bg-background text-muted-foreground",
+                    )}
+                    aria-hidden
+                  >
+                    {done ? <Check className="size-3" /> : index + 1}
+                  </span>
+                  <span className={cn("text-sm", active ? "font-semibold" : "text-muted-foreground")}>
+                    {step.label}
+                    {active && <span className="sr-only"> (current)</span>}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        <div className="mt-5 space-y-2 border-t pt-5">
+          <Button
+            variant={canReturn ? "default" : "secondary"}
+            className="w-full justify-start"
+            size="lg"
+            disabled={busy || !canReturn}
+            onClick={() => onAction("AT_HOSPITAL", "Back at hospital")}
+          >
+            <Hospital /> Back at hospital
+          </Button>
+          <Button
+            variant="destructive"
+            className="w-full justify-start"
+            size="lg"
+            disabled={busy || status !== "AT_HOSPITAL"}
+            onClick={() => onAction("OUT_OF_SERVICE", "Out of service")}
+          >
+            <PowerOff /> Take out of service
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }

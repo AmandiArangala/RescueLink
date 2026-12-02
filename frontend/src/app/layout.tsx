@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { SiteHeader } from "@/components/site-header";
-import { SiteFooter } from "@/components/site-footer";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -15,21 +13,26 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "RescueLink",
-  description: "Hospital Ambulance Emergency Dispatch System",
+  title: {
+    default: "RescueLink · Ambulance dispatch",
+    template: "%s · RescueLink",
+  },
+  description: "Hospital ambulance emergency dispatch: report, dispatch, respond and track in real time.",
 };
 
+export const viewport: Viewport = {
+  themeColor: "#ffffff",
+};
+
+// Each area brings its own chrome: the public pages a site header and footer,
+// the staff consoles an app shell, and the sign-in pages a split panel.
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
-        <SiteHeader />
-        <main className="flex-1">{children}</main>
-        <SiteFooter />
-      </body>
+      <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );
 }

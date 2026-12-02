@@ -23,7 +23,6 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -264,12 +263,11 @@ public class AssignmentServiceImpl implements AssignmentService {
     @Override
     @Transactional(readOnly = true)
     public List<AssignmentResponse> list(boolean activeOnly) {
-        return assignmentRepository.findAll().stream()
-                .filter(assignment -> !activeOnly || ACTIVE_STATUSES.contains(assignment.getStatus()))
-                .sorted(Comparator.comparing(Assignment::getAssignedAt,
-                        Comparator.nullsLast(Comparator.naturalOrder())).reversed())
-                .map(AssignmentResponse::from)
-                .toList();
+        // One joined query (report + ambulance), filtered and sorted in the database.
+        List<Assignment> rows = activeOnly
+                ? assignmentRepository.findWithDetailsByStatusIn(ACTIVE_STATUSES)
+                : assignmentRepository.findAllWithDetails();
+        return rows.stream().map(AssignmentResponse::from).toList();
     }
 
     @Override
@@ -286,11 +284,7 @@ public class AssignmentServiceImpl implements AssignmentService {
         if (!reportRepository.existsById(reportId)) {
             throw new ResourceNotFoundException("Report " + reportId + " not found");
         }
-        return assignmentRepository.findAll().stream()
-                .filter(assignment -> assignment.getReport() != null
-                        && reportId.equals(assignment.getReport().getId()))
-                .sorted(Comparator.comparing(Assignment::getAssignedAt,
-                        Comparator.nullsLast(Comparator.naturalOrder())).reversed())
+        return assignmentRepository.findWithDetailsByReportId(reportId).stream()
                 .map(AssignmentResponse::from)
                 .toList();
     }

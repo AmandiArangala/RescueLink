@@ -74,7 +74,7 @@ public class AssignmentServiceImpl implements AssignmentService {
 
     @Override
     @Transactional
-    public AssignmentResponse create(CreateAssignmentRequest request) {
+    public AssignmentResponse create(CreateAssignmentRequest request, String assignedBy) {
         EmergencyReport report = reportRepository.findById(request.reportId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Report " + request.reportId() + " not found"));
@@ -107,6 +107,7 @@ public class AssignmentServiceImpl implements AssignmentService {
         assignment.setStatus(AssignmentStatus.AWAITING_RESPONSE);
         assignment.setAssignedAt(now);
         assignment.setResponseDeadline(now.plusSeconds(responseTimeoutSeconds));
+        assignment.setAssignedBy(assignedBy);
         Assignment saved = assignmentRepository.save(assignment);
 
         // Record the reservation transition (AT_HOSPITAL -> ASSIGNED) for the audit trail.

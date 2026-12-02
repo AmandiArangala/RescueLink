@@ -15,7 +15,12 @@ public interface AssignmentService {
      * Reserve a reachable {@code AT_HOSPITAL} ambulance for a {@code PENDING}
      * report and schedule TLS delivery to the simulator.
      */
-    AssignmentResponse create(CreateAssignmentRequest request);
+    /** Reserve an ambulance; {@code assignedBy} is the dispatcher's username, kept for the audit trail. */
+    AssignmentResponse create(CreateAssignmentRequest request, String assignedBy);
+
+    default AssignmentResponse create(CreateAssignmentRequest request) {
+        return create(request, null);
+    }
 
     /** List assignments, optionally restricted to active ones. */
     List<AssignmentResponse> list(boolean activeOnly);

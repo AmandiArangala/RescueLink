@@ -542,6 +542,7 @@ function PreviousAttempts({ attempts, now }: { attempts: Assignment[]; now: numb
             <span>
               <span className="font-medium text-foreground">{attempt.ambulanceId}</span>{" "}
               {attempt.status === "DECLINED" ? "declined" : "did not respond in time"}
+              {attempt.assignedBy && <> · sent by {attempt.assignedBy}</>}
             </span>
             <span className="tabular shrink-0">{timeAgo(attempt.respondedAt ?? attempt.assignedAt, now)}</span>
           </li>
@@ -751,8 +752,15 @@ function MissionsPanel({
                 </div>
 
                 <div className="flex items-center gap-2 text-sm sm:w-40">
-                  <AmbulanceIcon className="size-4 text-muted-foreground" aria-hidden />
-                  <span className="font-medium">{assignment?.ambulanceId ?? "Mission done"}</span>
+                  <AmbulanceIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 leading-tight">
+                    <span className="block font-medium">{assignment?.ambulanceId ?? "Mission done"}</span>
+                    {assignment?.assignedBy && (
+                      <span className="block truncate text-xs text-muted-foreground">
+                        by {assignment.assignedBy}
+                      </span>
+                    )}
+                  </span>
                 </div>
 
                 <div className="flex items-center gap-3 sm:w-72 sm:justify-end">

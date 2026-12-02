@@ -34,6 +34,8 @@ export type Assignment = {
   assignedAt: string;
   responseDeadline: string | null;
   respondedAt: string | null;
+  /** Username of the dispatcher who made the assignment (null for older rows). */
+  assignedBy?: string | null;
   report?: AssignmentReportSummary | null;
   ambulance?: AssignmentAmbulanceSummary | null;
 };

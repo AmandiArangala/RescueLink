@@ -9,16 +9,26 @@ import { signIn, signInErrorMessage, signOut } from "@/lib/auth";
 import { landingPathFor, ROLE_LOGIN, type StaffRole } from "@/lib/session-token";
 import { cn } from "@/lib/utils";
 
-// Demo passwords mirror backend/.env defaults (DEMO_DISPATCHER_PASSWORD /
-// DEMO_OPERATOR_PASSWORD). Shown only to make the prototype easy to try.
-const DEMO_ACCOUNTS: Record<StaffRole, { username: string; password: string; label: string }[]> = {
-  DISPATCHER: [{ username: "dispatcher", password: "dispatcher123", label: "Hospital dispatcher" }],
-  OPERATOR: [
-    { username: "amb01", password: "operator123", label: "Crew of AMB-01" },
-    { username: "amb02", password: "operator123", label: "Crew of AMB-02" },
-    { username: "amb03", password: "operator123", label: "Crew of AMB-03" },
-  ],
-};
+// Demo-account shortcuts with the PUBLIC default passwords (backend
+// DEMO_DISPATCHER_PASSWORD / DEMO_OPERATOR_PASSWORD defaults), to make the
+// prototype easy to try. Shown in development; hidden in production builds.
+// Override with NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS=true|false in .env.local, and
+// set it to false once the demo passwords have been changed on the backend.
+// (Resolved in next.config.ts.)
+const SHOW_DEMO_ACCOUNTS = process.env.RESCUELINK_SHOW_DEMO_ACCOUNTS === "true";
+
+// Built only when shown, so production bundles do not contain the passwords.
+const DEMO_ACCOUNTS: Record<StaffRole, { username: string; password: string; label: string }[]> =
+  SHOW_DEMO_ACCOUNTS
+    ? {
+        DISPATCHER: [{ username: "dispatcher", password: "dispatcher123", label: "Hospital dispatcher" }],
+        OPERATOR: [
+          { username: "amb01", password: "operator123", label: "Crew of AMB-01" },
+          { username: "amb02", password: "operator123", label: "Crew of AMB-02" },
+          { username: "amb03", password: "operator123", label: "Crew of AMB-03" },
+        ],
+      }
+    : { DISPATCHER: [], OPERATOR: [] };
 
 const COPY: Record<StaffRole, { title: string; subtitle: string; icon: typeof Ambulance; other: string }> = {
   DISPATCHER: {
@@ -182,6 +192,7 @@ function LoginForm({ role }: { role: StaffRole }) {
         </Button>
       </form>
 
+      {SHOW_DEMO_ACCOUNTS && (
       <div className="mt-8 rounded-2xl border border-dashed p-4">
         <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
           Demo accounts
@@ -205,6 +216,7 @@ function LoginForm({ role }: { role: StaffRole }) {
           ))}
         </div>
       </div>
+      )}
 
       <p className="mt-8 text-sm text-muted-foreground">
         <Link href={ROLE_LOGIN[otherRole]} className="font-medium text-foreground underline-offset-4 hover:underline">

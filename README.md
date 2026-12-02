@@ -191,7 +191,13 @@ Open http://localhost:3000. The main pages are:
 | http://localhost:3000/login/dispatcher → `/dispatcher` | Hospital dispatcher | `dispatcher` / `dispatcher123` |
 | http://localhost:3000/login/operator → `/operator` | Ambulance crew | `amb01`, `amb02`, `amb03` / `operator123` |
 
-The demo passwords come from `DEMO_DISPATCHER_PASSWORD` and `DEMO_OPERATOR_PASSWORD` in `backend/.env`. The footer's **Staff portal** link also leads to both sign-in pages.
+The footer's **Staff portal** link also leads to both sign-in pages.
+
+These are the **public default passwords**, fine for development; the backend logs a warning on every start while they are in use. Before a real demo, change them for the whole team (the accounts live in the shared database):
+
+1. In `backend/.env` set new `DEMO_DISPATCHER_PASSWORD` / `DEMO_OPERATOR_PASSWORD` and `RESET_DEMO_PASSWORDS=true`.
+2. Start the backend once (the log shows `password reset from configuration`), then set `RESET_DEMO_PASSWORDS=false` again.
+3. In `frontend/.env.local` set `NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS=false` so the sign-in pages stop offering the old defaults (production builds hide them already), and share the new passwords with the team privately.
 
 Press `Ctrl + C` to stop the frontend.
 
@@ -265,6 +271,7 @@ Run `git pull` first, then `npm install` again if someone changed `package.json`
 | Crew console says `SIMULATOR_NOT_CONNECTED` | No simulator is running for that ambulance. Start it (Step 5). |
 | Backend logs `TLS assignment server failed to start` | Generate the keystore (Step 3.3) and restart the backend. |
 | Everyone is signed out after a backend restart | Set `JWT_SECRET` in `backend/.env` (Step 3.2). |
+| Backend warns `still use the public default password` | Expected in development. Before a demo, rotate the demo passwords (see Step 4.4). |
 | Report page says "Too many reports from this device" | Public reports are limited to 10 per 10 minutes per address. Change `rescuelink.reports.max-per-client` (0 = off) for testing. |
 | Pages look outdated or show two headers after pulling | The dev server kept old compiled code. Stop it, delete `frontend/.next`, and run `npm run dev` again. |
 

@@ -26,9 +26,18 @@ public class AuthProperties {
     /** Password for the seeded {@code dispatcher} account. */
     private String demoDispatcherPassword = "";
 
+    /**
+     * When true, startup applies the demo passwords above to the demo accounts
+     * that already exist (normally they are only used when creating them).
+     * Use it once to rotate the passwords on the shared database.
+     */
+    private boolean resetDemoPasswords = false;
+
     /** Password for the seeded {@code amb01}..{@code amb03} operator accounts. */
     private String demoOperatorPassword = "";
 
+    public boolean isResetDemoPasswords() { return resetDemoPasswords; }
+    public void setResetDemoPasswords(boolean value) { this.resetDemoPasswords = value; }
     public String getJwtSecret() { return jwtSecret; }
     public void setJwtSecret(String jwtSecret) { this.jwtSecret = jwtSecret; }
     public Duration getTokenTtl() { return tokenTtl; }

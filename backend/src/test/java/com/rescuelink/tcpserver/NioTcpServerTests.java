@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -171,7 +172,9 @@ class NioTcpServerTests {
             assertFalse(registry.isConnected("AMB-01"));
             assertTrue(registry.isConnected("AMB-02"));
             assertEquals(1, registry.getActiveConnectionCount());
-            verify(eventPublisher).publishEvent(new AmbulanceDisconnectedEvent("AMB-01"));
+            // The registry entry goes first and the event is published just after it,
+            // on the selector thread: wait for it instead of checking immediately.
+            verify(eventPublisher, timeout(1000)).publishEvent(new AmbulanceDisconnectedEvent("AMB-01"));
 
             // Client 2 remains functional
             String cmd = "{\"type\":\"APPLY_STATUS\",\"action\":\"AT_HOSPITAL\"}";

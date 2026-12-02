@@ -8,6 +8,7 @@ import com.rescuelink.service.AssignmentExceptions.ConflictException;
 import com.rescuelink.service.AssignmentService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -22,7 +23,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Member 5 - the 30-second assignment response timer (api-contract section 8,
+ * Member 5 - the assignment response timer (2 min by default) (api-contract section 8,
  * step 7).
  *
  * <p>Every new assignment gets one timer on the {@link java.util.concurrent.ScheduledExecutorService}
@@ -59,9 +60,20 @@ public class AssignmentTimeoutScheduler {
         schedule(assignment.getId(), assignment.getResponseDeadline());
     }
 
+    /**
+     * Off in the test profile: a test context shares the team database and
+     * must not time out assignments that belong to the running backend.
+     */
+    @Value("${rescuelink.jobs.recover-timeouts-on-startup:true}")
+    private boolean recoverOnStartup = true;
+
     /** Re-arm timers for assignments still waiting from before a restart. */
     @EventListener(ApplicationReadyEvent.class)
     public void recoverPendingTimeouts() {
+        if (!recoverOnStartup) {
+            log.info("Startup timeout recovery disabled (rescuelink.jobs.recover-timeouts-on-startup=false)");
+            return;
+        }
         List<Assignment> waiting = assignments.findByStatus(AssignmentStatus.AWAITING_RESPONSE);
         waiting.forEach(assignment -> schedule(assignment.getId(), assignment.getResponseDeadline()));
         if (!waiting.isEmpty()) {

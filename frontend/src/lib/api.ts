@@ -14,6 +14,10 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   // ambulance from it (client-sent X-Role headers are ignored).
   const session = readSession();
   const res = await fetch(`${API_URL}${path}`, {
+    // Live dispatch data must never be served stale from the browser/Next.js
+    // cache - otherwise polled fleet/report status only refreshes on a hard
+    // reload. Callers can still override by passing their own `cache`.
+    cache: "no-store",
     ...init,
     headers: {
       "Content-Type": "application/json",

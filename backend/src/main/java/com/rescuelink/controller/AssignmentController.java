@@ -11,6 +11,8 @@ import com.rescuelink.service.AssignmentService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,9 +50,11 @@ public class AssignmentController {
     @ResponseStatus(HttpStatus.CREATED)
     public AssignmentResponse create(
             @RequestHeader(value = ROLE_HEADER, required = false) String role,
-            @Valid @RequestBody CreateAssignmentRequest request) {
+            @Valid @RequestBody CreateAssignmentRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
         requireDispatcher(role);
-        return assignmentService.create(request);
+        // Record who dispatched (the signed-in dispatcher from the verified token).
+        return assignmentService.create(request, jwt != null ? jwt.getSubject() : null);
     }
 
     @GetMapping("/assignments")

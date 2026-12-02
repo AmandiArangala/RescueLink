@@ -34,6 +34,8 @@ export type Assignment = {
   assignedAt: string;
   responseDeadline: string | null;
   respondedAt: string | null;
+  /** Username of the dispatcher who made the assignment (null for older rows). */
+  assignedBy?: string | null;
   report?: AssignmentReportSummary | null;
   ambulance?: AssignmentAmbulanceSummary | null;
 };
@@ -61,6 +63,11 @@ export function getAmbulances(): Promise<Ambulance[]> {
 /** GET /assignments[?active=true]. */
 export function getAssignments(activeOnly = true): Promise<Assignment[]> {
   return apiFetch<Assignment[]>(`/assignments?active=${activeOnly}`);
+}
+
+/** GET /reports/{id}/assignments - every dispatch attempt for one report, newest first. */
+export function getReportAssignments(reportId: number): Promise<Assignment[]> {
+  return apiFetch<Assignment[]>(`/reports/${reportId}/assignments`);
 }
 
 /** POST /assignments - reserve a reachable ambulance for a pending report. */

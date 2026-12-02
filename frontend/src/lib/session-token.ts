@@ -23,6 +23,12 @@ export const ROLE_HOME: Record<StaffRole, string> = {
   OPERATOR: "/operator",
 };
 
+/** Each role has its own sign-in page; /login itself is the staff portal chooser. */
+export const ROLE_LOGIN: Record<StaffRole, string> = {
+  DISPATCHER: "/login/dispatcher",
+  OPERATOR: "/login/operator",
+};
+
 /** Read the claims of a token; null if it is malformed or expired. */
 export function decodeSession(token: string | undefined | null, now = Date.now()): Session | null {
   if (!token) return null;

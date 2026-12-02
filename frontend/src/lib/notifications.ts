@@ -23,7 +23,7 @@ const label = (value: unknown): string =>
 const ALERTS: Record<string, { tone: NotificationTone; title: string }> = {
   ASSIGNMENT_DELIVERED: { tone: "success", title: "Assignment delivered" },
   ASSIGNMENT_DECLINED: { tone: "warning", title: "Assignment declined" },
-  ASSIGNMENT_TIMED_OUT: { tone: "warning", title: "No response in 30 seconds" },
+  ASSIGNMENT_TIMED_OUT: { tone: "warning", title: "No response in time" },
   DELIVERY_FAILED: { tone: "critical", title: "Assignment not delivered" },
   AMBULANCE_UNREACHABLE: { tone: "critical", title: "Ambulance unreachable" },
   SIMULATOR_CONFIRMATION_TIMEOUT: { tone: "warning", title: "Ambulance did not confirm" },
@@ -90,7 +90,7 @@ export function toNotification(
       return {
         tone: "critical",
         title: "New emergency assignment",
-        message: "Review it and accept or decline within 30 seconds.",
+        message: "Review it and accept or decline within 2 minutes.",
       };
     }
     if (payload.status === "TIMED_OUT") {

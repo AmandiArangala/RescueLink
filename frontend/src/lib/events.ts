@@ -1,4 +1,5 @@
-import { eventStreamToken } from "@/lib/api";
+import { fetchStreamToken } from "@/lib/api";
+import { readSession } from "@/lib/session";
 
 // Member 5 - client side of the live SSE stream (api-contract section 6).
 //
@@ -6,6 +7,12 @@ import { eventStreamToken } from "@/lib/api";
 // EventSource. Browsers allow only ~6 HTTP/1.1 connections per server, so a
 // connection per component (dashboard, fleet panel, notifications) would soon
 // stall other requests.
+//
+// EventSource cannot send an Authorization header, so each connection is
+// opened with a fresh 60-second stream token in the URL (never the login
+// token). The token is only checked when the stream opens; an open stream
+// stays open after it expires. When the connection drops we close it and
+// reconnect ourselves with a new token, backing off 1 s, 2 s, 4 s ... 10 s.
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080/api";
 
@@ -20,7 +27,7 @@ export const EVENT_NAMES = [
 
 export type LiveEventName = (typeof EVENT_NAMES)[number];
 
-/** connecting: first attempt; live: open; reconnecting: dropped, browser retrying; offline: gave up. */
+/** connecting: first attempt; live: open; reconnecting: dropped, retrying; offline: not signed in or retries failing. */
 export type StreamStatus = "connecting" | "live" | "reconnecting" | "offline";
 
 export type StreamListener = {
@@ -36,22 +43,19 @@ type SharedStream = {
   listeners: Set<StreamListener>;
   status: StreamStatus;
   hasOpened: boolean;
+  failures: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
+  /** Bumped on every connect attempt so a slow token fetch cannot open a stale stream. */
+  attempt: number;
 };
 
-/** After the server refuses a stream (the browser stops retrying), try again this often. */
-const REOPEN_AFTER_MS = 10_000;
+const MAX_BACKOFF_MS = 10_000;
+/** After this many failed attempts in a row, show "offline" instead of "reconnecting". */
+const OFFLINE_AFTER_FAILURES = 3;
 
 const streams = new Map<string, SharedStream>();
 
-/**
- * Full URL for an SSE stream, signed with the login token. EventSource cannot
- * send an Authorization header, so the token goes in the URL (the backend
- * accepts ?access_token= for this stream only).
- */
-export function eventStreamUrl(path: string): string {
-  const token = eventStreamToken();
-  if (!token) return `${API_URL}${path}`;
+function streamUrl(path: string, token: string): string {
   const separator = path.includes("?") ? "&" : "?";
   return `${API_URL}${path}${separator}access_token=${encodeURIComponent(token)}`;
 }
@@ -62,6 +66,9 @@ function setStatus(stream: SharedStream, status: StreamStatus) {
   stream.listeners.forEach((listener) => listener.onStatus?.(status));
 }
 
+const alive = (stream: SharedStream) =>
+  streams.get(stream.path) === stream && stream.listeners.size > 0;
+
 function openStream(path: string): SharedStream {
   const stream: SharedStream = {
     path,
@@ -69,32 +76,54 @@ function openStream(path: string): SharedStream {
     listeners: new Set(),
     status: "connecting",
     hasOpened: false,
+    failures: 0,
     retryTimer: null,
+    attempt: 0,
   };
-  connect(stream);
   streams.set(path, stream);
+  void connect(stream);
   return stream;
 }
 
-/** Try connect() again later, while anyone is still listening. */
+/** Try again after a growing delay, while anyone is still listening. */
 function retryLater(stream: SharedStream) {
   if (stream.retryTimer !== null) return;
+  stream.failures += 1;
+  setStatus(stream, stream.failures >= OFFLINE_AFTER_FAILURES ? "offline" : "reconnecting");
+  const delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** (stream.failures - 1));
   stream.retryTimer = setTimeout(() => {
     stream.retryTimer = null;
-    if (streams.get(stream.path) === stream && stream.listeners.size > 0) connect(stream);
-  }, REOPEN_AFTER_MS);
+    if (alive(stream)) void connect(stream);
+  }, delay);
 }
 
-/** (Re)create the EventSource, with the current login token. */
-function connect(stream: SharedStream) {
-  // Staff streams need a login; without a token the server would only answer 401.
-  if (!eventStreamToken()) {
-    stream.source = null;
+/** (Re)open the EventSource with a fresh stream token. */
+async function connect(stream: SharedStream) {
+  const attempt = ++stream.attempt;
+  stream.source?.close();
+  stream.source = null;
+
+  // Staff streams need a login; without one the server would only answer 401.
+  if (!readSession()) {
     setStatus(stream, "offline");
+    stream.failures = OFFLINE_AFTER_FAILURES;
     retryLater(stream);
     return;
   }
-  const source = new EventSource(eventStreamUrl(stream.path));
+
+  let token: string | null;
+  try {
+    token = await fetchStreamToken();
+  } catch {
+    token = null;
+  }
+  if (!alive(stream) || attempt !== stream.attempt) return;
+  if (!token) {
+    retryLater(stream);
+    return;
+  }
+
+  const source = new EventSource(streamUrl(stream.path, token));
   stream.source = source;
 
   const dispatch = (eventName: LiveEventName | "message") => (event: MessageEvent<string>) => {
@@ -111,17 +140,16 @@ function connect(stream: SharedStream) {
   source.onopen = () => {
     const reconnected = stream.hasOpened;
     stream.hasOpened = true;
+    stream.failures = 0;
     setStatus(stream, "live");
     if (reconnected) stream.listeners.forEach((listener) => listener.onReconnect?.());
   };
   source.onerror = () => {
-    if (source.readyState !== EventSource.CLOSED) {
-      setStatus(stream, "reconnecting"); // the browser retries by itself
-      return;
-    }
-    // The server refused the stream (e.g. login expired or backend restarted):
-    // the browser gives up, so try again later with a fresh token.
-    setStatus(stream, "offline");
+    // Don't let the browser retry with the old (soon expired) token: close it
+    // and reconnect with a new one.
+    if (stream.source !== source) return;
+    source.close();
+    stream.source = null;
     retryLater(stream);
   };
   source.onmessage = dispatch("message");
@@ -141,6 +169,7 @@ export function subscribeStream(path: string, listener: StreamListener): () => v
     stream.listeners.delete(listener);
     if (stream.listeners.size === 0) {
       if (stream.retryTimer !== null) clearTimeout(stream.retryTimer);
+      stream.attempt += 1; // cancels a connect still waiting for its token
       stream.source?.close();
       streams.delete(path);
     }

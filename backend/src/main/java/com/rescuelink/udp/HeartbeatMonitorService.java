@@ -8,9 +8,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -35,6 +37,13 @@ public class HeartbeatMonitorService implements SmartLifecycle {
     private final AmbulanceEventPublisher eventPublisher;
     private final UdpProperties udpProperties;
     private final Clock clock;
+    /**
+     * Wraps the scheduled check in a transaction. The scheduler calls
+     * {@link #checkUnreachableAmbulances()} on {@code this}, which bypasses the
+     * {@code @Transactional} proxy, and the {@code @Modifying} unreachable update
+     * fails without one. Null in unit tests that call the check directly.
+     */
+    private final TransactionTemplate transactions;
 
     private ScheduledExecutorService scheduler;
     private volatile boolean running;
@@ -43,9 +52,11 @@ public class HeartbeatMonitorService implements SmartLifecycle {
     public HeartbeatMonitorService(
             AmbulanceRepository ambulanceRepository,
             AmbulanceEventPublisher eventPublisher,
-            UdpProperties udpProperties
+            UdpProperties udpProperties,
+            PlatformTransactionManager transactionManager
     ) {
-        this(ambulanceRepository, eventPublisher, udpProperties, Clock.systemUTC());
+        this(ambulanceRepository, eventPublisher, udpProperties, Clock.systemUTC(),
+                new TransactionTemplate(transactionManager));
     }
 
     public HeartbeatMonitorService(
@@ -54,10 +65,21 @@ public class HeartbeatMonitorService implements SmartLifecycle {
             UdpProperties udpProperties,
             Clock clock
     ) {
+        this(ambulanceRepository, eventPublisher, udpProperties, clock, null);
+    }
+
+    HeartbeatMonitorService(
+            AmbulanceRepository ambulanceRepository,
+            AmbulanceEventPublisher eventPublisher,
+            UdpProperties udpProperties,
+            Clock clock,
+            TransactionTemplate transactions
+    ) {
         this.ambulanceRepository = ambulanceRepository;
         this.eventPublisher = eventPublisher;
         this.udpProperties = udpProperties;
         this.clock = clock;
+        this.transactions = transactions;
     }
 
     /**
@@ -155,9 +177,13 @@ public class HeartbeatMonitorService implements SmartLifecycle {
                 udpProperties.getUnreachableAfterMs(), checkInterval);
     }
 
-    private void runMonitorSafely() {
+    void runMonitorSafely() {
         try {
-            checkUnreachableAmbulances();
+            if (transactions != null) {
+                transactions.executeWithoutResult(status -> checkUnreachableAmbulances());
+            } else {
+                checkUnreachableAmbulances();
+            }
         } catch (Exception ex) {
             log.error("Error during UDP heartbeat reachability check", ex);
         }

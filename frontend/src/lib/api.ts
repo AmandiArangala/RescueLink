@@ -44,9 +44,16 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return res.json() as Promise<T>;
 }
 
-/** Token for the SSE stream URL (EventSource cannot send headers). */
-export function eventStreamToken(): string | null {
-  return readSession()?.token ?? null;
+/**
+ * A fresh 60-second token for the SSE stream URL (EventSource cannot send
+ * headers). The long-lived login token never goes in a URL. Null when signed out.
+ */
+export async function fetchStreamToken(): Promise<string | null> {
+  if (!readSession()) return null;
+  const { token } = await apiFetch<{ token: string; expiresAt: string }>("/auth/stream-token", {
+    method: "POST",
+  });
+  return token;
 }
 
 export class ApiError extends Error {
@@ -170,6 +177,21 @@ export async function createEmergencyReport(
  */
 export async function trackReport(token: string): Promise<ReportTracking> {
   return apiFetch<ReportTracking>(`/reports/track/${encodeURIComponent(token)}`);
+}
+
+/**
+ * Public "find my report" from another device: the report reference plus the
+ * phone number it was reported with returns its tracking token.
+ * POST /api/reports/track/lookup
+ */
+export async function lookupReport(
+  reference: string,
+  phone: string,
+): Promise<{ reference: string; trackingToken: string }> {
+  return apiFetch<{ reference: string; trackingToken: string }>("/reports/track/lookup", {
+    method: "POST",
+    body: JSON.stringify({ reference: reference.trim(), phone: phone.trim() }),
+  });
 }
 
 /**

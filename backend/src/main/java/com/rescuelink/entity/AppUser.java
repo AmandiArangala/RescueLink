@@ -69,6 +69,7 @@ public class AppUser {
     public Long getId() { return id; }
     public String getUsername() { return username; }
     public String getPasswordHash() { return passwordHash; }
+    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getDisplayName() { return displayName; }
     public UserRole getRole() { return role; }
     public String getAmbulanceId() { return ambulanceId; }

@@ -23,7 +23,6 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -61,7 +60,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                                  ApplicationEventPublisher applicationEvents,
                                  DispatchEventPublisher events,
                                  StatusHistoryService statusHistory,
-                                 @Value("${rescuelink.assignment.response-timeout-seconds:30}")
+                                 @Value("${rescuelink.assignment.response-timeout-seconds:120}")
                                  int responseTimeoutSeconds) {
         this.assignmentRepository = assignmentRepository;
         this.reservationRepository = reservationRepository;
@@ -75,7 +74,7 @@ public class AssignmentServiceImpl implements AssignmentService {
 
     @Override
     @Transactional
-    public AssignmentResponse create(CreateAssignmentRequest request) {
+    public AssignmentResponse create(CreateAssignmentRequest request, String assignedBy) {
         EmergencyReport report = reportRepository.findById(request.reportId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Report " + request.reportId() + " not found"));
@@ -108,6 +107,7 @@ public class AssignmentServiceImpl implements AssignmentService {
         assignment.setStatus(AssignmentStatus.AWAITING_RESPONSE);
         assignment.setAssignedAt(now);
         assignment.setResponseDeadline(now.plusSeconds(responseTimeoutSeconds));
+        assignment.setAssignedBy(assignedBy);
         Assignment saved = assignmentRepository.save(assignment);
 
         // Record the reservation transition (AT_HOSPITAL -> ASSIGNED) for the audit trail.
@@ -115,7 +115,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                 ambulance, saved, AmbulanceStatus.AT_HOSPITAL, AmbulanceStatus.ASSIGNED);
 
         // After commit: tell dashboards, then let Member 5's dispatch jobs start
-        // concurrent TLS delivery and the 30 s response timer.
+        // concurrent TLS delivery and the response timer (2 min by default).
         afterCommit(() -> {
             events.publishAssignmentUpdated(saved);
             applicationEvents.publishEvent(new AssignmentReservedEvent(saved));
@@ -264,12 +264,11 @@ public class AssignmentServiceImpl implements AssignmentService {
     @Override
     @Transactional(readOnly = true)
     public List<AssignmentResponse> list(boolean activeOnly) {
-        return assignmentRepository.findAll().stream()
-                .filter(assignment -> !activeOnly || ACTIVE_STATUSES.contains(assignment.getStatus()))
-                .sorted(Comparator.comparing(Assignment::getAssignedAt,
-                        Comparator.nullsLast(Comparator.naturalOrder())).reversed())
-                .map(AssignmentResponse::from)
-                .toList();
+        // One joined query (report + ambulance), filtered and sorted in the database.
+        List<Assignment> rows = activeOnly
+                ? assignmentRepository.findWithDetailsByStatusIn(ACTIVE_STATUSES)
+                : assignmentRepository.findAllWithDetails();
+        return rows.stream().map(AssignmentResponse::from).toList();
     }
 
     @Override
@@ -286,11 +285,7 @@ public class AssignmentServiceImpl implements AssignmentService {
         if (!reportRepository.existsById(reportId)) {
             throw new ResourceNotFoundException("Report " + reportId + " not found");
         }
-        return assignmentRepository.findAll().stream()
-                .filter(assignment -> assignment.getReport() != null
-                        && reportId.equals(assignment.getReport().getId()))
-                .sorted(Comparator.comparing(Assignment::getAssignedAt,
-                        Comparator.nullsLast(Comparator.naturalOrder())).reversed())
+        return assignmentRepository.findWithDetailsByReportId(reportId).stream()
                 .map(AssignmentResponse::from)
                 .toList();
     }

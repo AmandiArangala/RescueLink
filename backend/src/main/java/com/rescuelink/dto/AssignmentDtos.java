@@ -31,6 +31,7 @@ public final class AssignmentDtos {
             Instant assignedAt,
             Instant responseDeadline,
             Instant respondedAt,
+            String assignedBy,
             ReportSummary report,
             AmbulanceSummary ambulance) {
 
@@ -45,6 +46,7 @@ public final class AssignmentDtos {
                     assignment.getAssignedAt(),
                     assignment.getResponseDeadline(),
                     assignment.getRespondedAt(),
+                    assignment.getAssignedBy(),
                     report == null ? null : new ReportSummary(
                             report.getId(),
                             report.getEmergencyType() != null ? report.getEmergencyType().name() : null,

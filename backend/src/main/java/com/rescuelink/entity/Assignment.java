@@ -1,5 +1,6 @@
 package com.rescuelink.entity;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -30,6 +31,9 @@ public class Assignment {
     private Instant assignedAt = Instant.now();
     private Instant responseDeadline;
     private Instant respondedAt;
+    /** Username of the dispatcher who made this assignment (audit trail); null for older rows. */
+    @Column(name = "assigned_by", length = 100)
+    private String assignedBy;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -45,6 +49,8 @@ public class Assignment {
     public void setResponseDeadline(Instant responseDeadline) { this.responseDeadline = responseDeadline; }
     public Instant getRespondedAt() { return respondedAt; }
     public void setRespondedAt(Instant respondedAt) { this.respondedAt = respondedAt; }
+    public String getAssignedBy() { return assignedBy; }
+    public void setAssignedBy(String assignedBy) { this.assignedBy = assignedBy; }
 
     public enum AssignmentStatus { AWAITING_RESPONSE, ACCEPTED, DECLINED, TIMED_OUT, COMPLETED }
 }

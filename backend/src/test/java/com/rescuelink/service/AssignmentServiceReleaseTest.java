@@ -1,6 +1,7 @@
 package com.rescuelink.service;
 
 import com.rescuelink.dto.AssignmentDtos.AssignmentResponse;
+import com.rescuelink.dto.AssignmentDtos.CreateAssignmentRequest;
 import com.rescuelink.entity.Ambulance;
 import com.rescuelink.entity.Ambulance.AmbulanceStatus;
 import com.rescuelink.entity.Assignment;
@@ -260,5 +261,24 @@ class AssignmentServiceReleaseTest {
     void nonReleaseOutcomeIsRejected() {
         assertThrows(IllegalArgumentException.class,
                 () -> service.release(7L, AssignmentStatus.ACCEPTED));
+    }
+
+    @Test
+    void createRecordsWhichDispatcherMadeTheAssignment() {
+        EmergencyReport report = new EmergencyReport(
+                EmergencyType.CARDIAC, "Main St", "chest pain", "0771234567");
+        report.setId(12L);
+        report.setStatus(ReportStatus.PENDING);
+        when(reportRepository.findById(12L)).thenReturn(Optional.of(report));
+        when(reservationRepository.reserve(eq("AMB-02"), eq(AmbulanceStatus.ASSIGNED),
+                eq(AmbulanceStatus.AT_HOSPITAL), any(Instant.class))).thenReturn(1);
+        when(ambulanceRepository.getReferenceById("AMB-02"))
+                .thenReturn(new Ambulance("AMB-02", "Ambulance unit 2"));
+        when(assignmentRepository.save(any(Assignment.class))).thenAnswer(call -> call.getArgument(0));
+
+        AssignmentResponse created = service.create(new CreateAssignmentRequest(12L, "AMB-02"), "dispatcher");
+
+        assertEquals("dispatcher", created.assignedBy());
+        assertEquals("AWAITING_RESPONSE", created.status());
     }
 }

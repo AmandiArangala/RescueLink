@@ -29,13 +29,15 @@ public class OperatorService {
     private final AssignmentService assignmentService;
     private final TransactionTemplate transactions;
     private final ConfirmationTimer confirmations;
+    private final StatusHistoryService statusHistory;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public OperatorService(AmbulanceRepository ambulances, AssignmentRepository assignments,
                            TcpControlServer tcpServer, SseEventHub events,
                            AssignmentService assignmentService,
                            PlatformTransactionManager transactionManager,
-                           ConfirmationTimer confirmations) {
+                           ConfirmationTimer confirmations,
+                           StatusHistoryService statusHistory) {
         this.ambulances = ambulances;
         this.assignments = assignments;
         this.tcpServer = tcpServer;
@@ -43,6 +45,7 @@ public class OperatorService {
         this.assignmentService = assignmentService;
         this.transactions = new TransactionTemplate(transactionManager);
         this.confirmations = confirmations;
+        this.statusHistory = statusHistory;
     }
 
     @Transactional(readOnly = true)
@@ -85,7 +88,7 @@ public class OperatorService {
         if (assignment.getResponseDeadline() != null
                 && assignment.getResponseDeadline().isBefore(Instant.now())) {
             throw new OperatorExceptions.ApiException(HttpStatus.CONFLICT,
-                    "RESPONSE_DEADLINE_PASSED", "The 30-second response deadline passed");
+                    "RESPONSE_DEADLINE_PASSED", "The response window for this assignment has closed");
         }
         if (!tcpServer.isConnected(ambulanceId)) {
             throw new OperatorExceptions.ApiException(HttpStatus.SERVICE_UNAVAILABLE,
@@ -213,21 +216,29 @@ public class OperatorService {
         } else {
             Ambulance ambulance = ambulances.findById(ambulanceId).orElseThrow(() ->
                     notFound("Ambulance not found"));
+            Ambulance.AmbulanceStatus previous = ambulance.getStatus();
+            Assignment completed = null;
             String action = message.path("action").asText();
             switch (action) {
                 case "MISSION_COMPLETED" -> {
                     ambulance.setStatus(Ambulance.AmbulanceStatus.RETURNING);
-                    Assignment assignment = assignments.findFirstByAmbulanceIdAndStatusOrderByAssignedAtDesc(
+                    completed = assignments.findFirstByAmbulanceIdAndStatusOrderByAssignedAtDesc(
                             ambulanceId, Assignment.AssignmentStatus.ACCEPTED).orElse(null);
-                    if (assignment != null) {
-                        assignment.setStatus(Assignment.AssignmentStatus.COMPLETED);
-                        assignments.save(assignment);
+                    if (completed != null) {
+                        completed.setStatus(Assignment.AssignmentStatus.COMPLETED);
+                        assignments.save(completed);
                     }
                 }
                 case "AT_HOSPITAL" -> ambulance.setStatus(Ambulance.AmbulanceStatus.AT_HOSPITAL);
                 case "OUT_OF_SERVICE" -> ambulance.setStatus(Ambulance.AmbulanceStatus.OUT_OF_SERVICE);
+                default -> { }
             }
             ambulances.save(ambulance);
+            // Crew-driven changes belong in the fleet's status history too
+            // (dispatch, accept and release are already recorded by AssignmentServiceImpl).
+            if (previous != ambulance.getStatus()) {
+                statusHistory.recordTransition(ambulance, completed, previous, ambulance.getStatus());
+            }
         }
         // Reload: the assignment service's conditional updates clear the
         // persistence context, so publish the ambulance as stored now.

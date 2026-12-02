@@ -8,12 +8,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -118,6 +125,53 @@ class HeartbeatMonitorServiceTests {
         nowRef.set(nowRef.get().plusSeconds(5));
         monitorService.checkUnreachableAmbulances();
         verify(eventPublisher, times(1)).publishAmbulanceUpdated(amb);
+    }
+
+    @Test
+    void scheduledCheckRunsInsideATransaction() {
+        // The scheduler calls the check on `this`, bypassing @Transactional; the
+        // @Modifying markUnreachable query needs a real transaction around it.
+        Ambulance amb = new Ambulance("AMB-03", "Ambulance unit 3");
+        amb.setReachable(true);
+        amb.setLastHeartbeatAt(nowRef.get());
+        AtomicBoolean inTransaction = new AtomicBoolean();
+        when(ambulanceRepository.findAll()).thenReturn(List.of(amb));
+        when(ambulanceRepository.markUnreachable("AMB-03")).thenAnswer(call -> {
+            inTransaction.set(TransactionSynchronizationManager.isActualTransactionActive());
+            return 1;
+        });
+
+        UdpProperties props = new UdpProperties();
+        props.setUnreachableAfterMs(15_000L);
+        PlatformTransactionManager txManager = new AbstractPlatformTransactionManager() {
+            @Override
+            protected Object doGetTransaction() {
+                return new Object();
+            }
+
+            @Override
+            protected void doBegin(Object transaction, TransactionDefinition definition) {
+            }
+
+            @Override
+            protected void doCommit(DefaultTransactionStatus status) {
+            }
+
+            @Override
+            protected void doRollback(DefaultTransactionStatus status) {
+            }
+        };
+        HeartbeatMonitorService scheduled = new HeartbeatMonitorService(
+                ambulanceRepository, eventPublisher, props, Clock.fixed(nowRef.get().plusSeconds(16), ZoneOffset.UTC),
+                new TransactionTemplate(txManager));
+
+        scheduled.runMonitorSafely();
+
+        assertTrue(inTransaction.get(), "markUnreachable must run inside a transaction");
+        assertFalse(amb.isReachable());
+        // Events go out after commit.
+        verify(eventPublisher, times(1)).publishAmbulanceUpdated(amb);
+        verify(eventPublisher, times(1)).publishAlert(eq("AMBULANCE_UNREACHABLE"), anyString());
     }
 }
 

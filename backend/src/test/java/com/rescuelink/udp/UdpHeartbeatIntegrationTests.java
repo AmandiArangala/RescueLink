@@ -17,7 +17,6 @@ import java.time.Clock;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,7 +44,6 @@ class UdpHeartbeatIntegrationTests {
         Ambulance amb = new Ambulance("AMB-01", "Ambulance unit 1");
         amb.setReachable(false);
         when(ambulanceRepository.findById("AMB-01")).thenReturn(Optional.of(amb));
-        when(ambulanceRepository.save(any(Ambulance.class))).thenAnswer(inv -> inv.getArgument(0));
 
         UdpProperties props = new UdpProperties();
         props.setPort(0); // ephemeral port

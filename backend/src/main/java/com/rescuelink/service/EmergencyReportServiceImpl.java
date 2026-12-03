@@ -79,7 +79,10 @@ public class EmergencyReportServiceImpl implements EmergencyReportService {
         EmergencyReport report = reportRepository.findByTrackingToken(token)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "No report found for this tracking link"));
-        return ReportTrackingResponse.fromEntity(report);
+        boolean missionComplete = report.getStatus() == ReportStatus.IN_PROGRESS
+                && assignmentRepository.existsByReportIdAndStatus(
+                        report.getId(), Assignment.AssignmentStatus.COMPLETED);
+        return ReportTrackingResponse.fromEntity(report, missionComplete);
     }
 
     @Override

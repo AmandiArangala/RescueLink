@@ -30,20 +30,41 @@ import {
   type SavedReport,
 } from "@/lib/my-reports";
 import { createRefresher, pageVisible } from "@/lib/refresher";
-import type { ReportStatus, ReportTracking } from "@/types";
+import type { AnyStatus, ReportStatus, ReportTracking, TrackingStage } from "@/types";
 
 const DETAIL_POLL_MS = 5_000;
 const LIST_POLL_MS = 10_000;
 
-const STEPS: { status: ReportStatus; title: string; detail: string }[] = [
-  { status: "PENDING", title: "Report received", detail: "Logged and queued for dispatch" },
-  { status: "ASSIGNED", title: "Ambulance reserved", detail: "A unit is being dispatched" },
-  { status: "IN_PROGRESS", title: "Crew responding", detail: "Paramedics are on the way" },
-  { status: "RESOLVED", title: "Incident resolved", detail: "The mission is complete" },
+// The reporter's steps follow the backend's tracking `stage`, which adds
+// "Mission complete" between "on the way" and the dispatcher closing the report,
+// so the page never says the crew is still coming once they have finished.
+const STEPS: { stage: TrackingStage; title: string; detail: string }[] = [
+  { stage: "RECEIVED", title: "Report received", detail: "Logged and queued for dispatch" },
+  { stage: "AMBULANCE_ASSIGNED", title: "Ambulance assigned", detail: "Waiting for the crew to accept" },
+  { stage: "CREW_RESPONDING", title: "Crew on the way", detail: "Paramedics are responding" },
+  { stage: "MISSION_COMPLETE", title: "Mission complete", detail: "The crew has finished; the hospital will close the report" },
+  { stage: "RESOLVED", title: "Report closed", detail: "The incident is resolved" },
 ];
 
-function currentStep(status: ReportStatus): number {
-  return STEPS.findIndex((step) => step.status === status);
+const STAGE_FROM_STATUS: Record<ReportStatus, TrackingStage> = {
+  PENDING: "RECEIVED",
+  ASSIGNED: "AMBULANCE_ASSIGNED",
+  IN_PROGRESS: "CREW_RESPONDING",
+  RESOLVED: "RESOLVED",
+  CANCELLED: "CANCELLED",
+};
+
+function stageOf(report: ReportTracking): TrackingStage {
+  return report.stage ?? STAGE_FROM_STATUS[report.status];
+}
+
+function currentStep(report: ReportTracking): number {
+  return STEPS.findIndex((step) => step.stage === stageOf(report));
+}
+
+/** Badge for a tracked report: "Completed" once the crew has finished the mission. */
+function badgeStatus(report: ReportTracking): AnyStatus {
+  return stageOf(report) === "MISSION_COMPLETE" ? "COMPLETED" : report.status;
 }
 
 /** Poll `load` every `everyMs` without overlapping requests; pauses in background tabs. */
@@ -147,7 +168,7 @@ function MyReports() {
           </CardHeader>
           <ul className="divide-y">
             {rows.map((row) => {
-              const status = row.live?.status;
+              const live = row.live;
               return (
                 <li key={row.token} className="flex items-center gap-2 pr-3">
                   <Link
@@ -173,8 +194,8 @@ function MyReports() {
                         )}
                       </p>
                     </div>
-                    {status ? (
-                      <StatusBadge status={status} />
+                    {live ? (
+                      <StatusBadge status={badgeStatus(live)} />
                     ) : row.missing ? (
                       <span className="text-xs text-muted-foreground">Not found</span>
                     ) : (
@@ -397,7 +418,7 @@ function ReportDetail({ token }: { token: string }) {
   }
 
   const cancelled = data.status === "CANCELLED";
-  const activeStep = currentStep(data.status);
+  const activeStep = currentStep(data);
   const updated = data.updatedAt ?? data.reportedAt;
 
   return (
@@ -407,7 +428,7 @@ function ReportDetail({ token }: { token: string }) {
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="font-mono text-lg">{data.reference}</CardTitle>
-            <StatusBadge status={data.status} />
+            <StatusBadge status={badgeStatus(data)} />
           </div>
           <CardDescription className="flex items-center gap-1.5">
             <MapPin className="size-3.5" aria-hidden="true" /> {data.locationText} ·{" "}
@@ -426,7 +447,7 @@ function ReportDetail({ token }: { token: string }) {
                 const done = index < activeStep;
                 const active = index === activeStep;
                 return (
-                  <li key={step.status} className="flex items-start gap-3">
+                  <li key={step.stage} className="flex items-start gap-3">
                     <span
                       className={cn(
                         "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold",

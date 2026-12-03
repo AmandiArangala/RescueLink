@@ -13,21 +13,77 @@ interface LocationPickerProps {
   disabled?: boolean;
 }
 
-/** Turn coordinates into a readable address via the free OpenStreetMap
- *  reverse geocoder; fall back to the raw coordinates if it is unreachable. */
-async function describeCoords(latitude: number, longitude: number): Promise<string> {
-  const coords = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+/** A fix better than this is pinpoint (GPS); worse than COARSE_M is an estimate. */
+const GOOD_ENOUGH_M = 50;
+/** Laptops without GPS locate by Wi-Fi or IP address: often kilometres off. */
+const COARSE_M = 500;
+/** Keep refining the fix for at most this long, then use the best one seen. */
+const WATCH_MS = 8_000;
+
+type Fix = { latitude: number; longitude: number; accuracy: number };
+
+function formatAccuracy(metres: number): string {
+  return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(1)} km`;
+}
+
+/**
+ * Turn a fix into readable text via the free OpenStreetMap reverse geocoder;
+ * fall back to the raw coordinates if it is unreachable. A coarse fix is
+ * described only down to the area (zoom 14) so it never names a building the
+ * reporter is not in, and the accuracy is kept in the text for the dispatcher.
+ */
+async function describeFix({ latitude, longitude, accuracy }: Fix): Promise<string> {
+  const coords = `${latitude.toFixed(5)}, ${longitude.toFixed(5)} ±${formatAccuracy(accuracy)}`;
+  const zoom = accuracy > COARSE_M ? 14 : 18;
   try {
     const response = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18`,
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=${zoom}&accept-language=en`,
       { headers: { Accept: "application/json" } },
     );
     if (!response.ok) return coords;
     const data: { display_name?: string } = await response.json();
-    return data.display_name ? `${data.display_name} (${coords})` : coords;
+    let place = data.display_name ? `${accuracy > COARSE_M ? "Near " : ""}${data.display_name}` : "";
+    // The backend accepts at most 255 characters of location text.
+    const room = 255 - coords.length - 3;
+    if (place.length > room) place = `${place.slice(0, room - 1).trimEnd()}…`;
+    return place ? `${place} (${coords})` : coords;
   } catch {
     return coords;
   }
+}
+
+/**
+ * Watch the position for up to WATCH_MS and resolve with the most accurate fix
+ * (the first one, from Wi-Fi or IP, is often the worst). Stops early once a
+ * fix is pinpoint.
+ */
+function bestFix(): Promise<Fix> {
+  return new Promise((resolve, reject) => {
+    let best: Fix | null = null;
+    let watchId = 0;
+    const finish = () => {
+      navigator.geolocation.clearWatch(watchId);
+      window.clearTimeout(timer);
+      if (best) resolve(best);
+      else reject(new Error("no-fix"));
+    };
+    const timer = window.setTimeout(finish, WATCH_MS);
+    watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        if (!best || accuracy < best.accuracy) best = { latitude, longitude, accuracy };
+        if (accuracy <= GOOD_ENOUGH_M) finish();
+      },
+      (positionError) => {
+        if (positionError.code === positionError.PERMISSION_DENIED || !best) {
+          navigator.geolocation.clearWatch(watchId);
+          window.clearTimeout(timer);
+          reject(positionError);
+        }
+      },
+      { enableHighAccuracy: true, timeout: WATCH_MS, maximumAge: 0 },
+    );
+  });
 }
 
 export function LocationPicker({
@@ -44,10 +100,12 @@ export function LocationPicker({
 
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
+  const [fix, setFix] = useState<Fix | null>(null);
 
   const handleClear = () => {
     if (!disabled) {
       onChange("");
+      setFix(null);
     }
   };
 
@@ -58,23 +116,23 @@ export function LocationPicker({
       return;
     }
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const { latitude, longitude } = position.coords;
-        onChange(await describeCoords(latitude, longitude));
-        setLocating(false);
-      },
-      (positionError) => {
-        setLocating(false);
+    setFix(null);
+    bestFix()
+      .then(async (found) => {
+        setFix(found);
+        onChange(await describeFix(found));
+      })
+      .catch((positionError: GeolocationPositionError | Error) => {
         setGeoError(
-          positionError.code === positionError.PERMISSION_DENIED
+          "code" in positionError && positionError.code === positionError.PERMISSION_DENIED
             ? "Location permission was denied. Please type the address instead."
             : "Could not get your location. Please type the address instead.",
         );
-      },
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
-    );
+      })
+      .finally(() => setLocating(false));
   };
+
+  const coarse = fix !== null && fix.accuracy > COARSE_M;
 
   return (
     <div className="space-y-3">
@@ -103,6 +161,37 @@ export function LocationPicker({
         <p className="text-xs font-medium text-emergency" role="alert">
           {geoError}
         </p>
+      )}
+
+      {fix && !geoError && (
+        <div
+          role="status"
+          className={cn(
+            "rounded-xl border px-3.5 py-2.5 text-xs",
+            coarse
+              ? "border-status-pending/50 bg-[color-mix(in_oklch,var(--status-pending)_10%,var(--background))] text-foreground"
+              : "border-border bg-secondary/60 text-muted-foreground",
+          )}
+        >
+          {coarse ? (
+            <>
+              <span className="font-semibold">Approximate location, about {formatAccuracy(fix.accuracy)} off.</span>{" "}
+              This device has no GPS, so the browser guessed from Wi-Fi or your internet connection.
+              Please check the address below and add the exact building or street, or pick a
+              landmark.
+            </>
+          ) : (
+            <>Located to within about {formatAccuracy(fix.accuracy)}.</>
+          )}{" "}
+          <a
+            className="font-medium text-foreground underline underline-offset-2"
+            href={`https://www.openstreetmap.org/?mlat=${fix.latitude}&mlon=${fix.longitude}#map=17/${fix.latitude}/${fix.longitude}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Check the pin on a map
+          </a>
+        </div>
       )}
 
       {/* Predefined Quick-Select Landmark Pills */}

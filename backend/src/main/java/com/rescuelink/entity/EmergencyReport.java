@@ -47,6 +47,10 @@ public class EmergencyReport {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
+    /** Public tracking key: lets the anonymous reporter follow this report's status. */
+    @Column(name = "tracking_token", unique = true, length = 40)
+    private String trackingToken;
+
     public EmergencyReport() {
         // Required by JPA
     }
@@ -145,5 +149,13 @@ public class EmergencyReport {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getTrackingToken() {
+        return trackingToken;
+    }
+
+    public void setTrackingToken(String trackingToken) {
+        this.trackingToken = trackingToken;
     }
 }

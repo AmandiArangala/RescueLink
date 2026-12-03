@@ -3,6 +3,7 @@ package com.rescuelink.controller;
 import com.rescuelink.dto.CreateReportRequest;
 import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
+import com.rescuelink.dto.ReportTrackingResponse;
 import com.rescuelink.entity.ReportStatus;
 import com.rescuelink.service.EmergencyReportService;
 import jakarta.validation.Valid;
@@ -53,6 +54,15 @@ public class EmergencyReportController {
         EmergencyReportResponse response = reportService.createReport(request);
         URI location = URI.create("/api/reports/" + response.id());
         return ResponseEntity.created(location).body(response);
+    }
+
+    /**
+     * Public report tracking for the anonymous reporter.
+     * GET /api/reports/track/{token}
+     */
+    @GetMapping("/track/{token}")
+    public ResponseEntity<ReportTrackingResponse> trackReport(@PathVariable String token) {
+        return ResponseEntity.ok(reportService.trackReport(token));
     }
 
     /**

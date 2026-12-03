@@ -1,8 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { MapPin, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PREDEFINED_LOCATIONS } from "../constants";
+
+// Leaflet requires the browser — load it only on the client
+const MapPickerInner = dynamic(() => import("./map-picker-inner"), { ssr: false });
 
 interface LocationPickerProps {
   value: string;
@@ -25,9 +29,7 @@ export function LocationPicker({
       : PREDEFINED_LOCATIONS;
 
   const handleClear = () => {
-    if (!disabled) {
-      onChange("");
-    }
+    if (!disabled) onChange("");
   };
 
   return (
@@ -36,18 +38,15 @@ export function LocationPicker({
         <label htmlFor="custom-location-input" className="text-sm font-medium text-foreground">
           2. Incident Location <span className="text-emergency">*</span>
         </label>
-        <span className="text-xs text-muted-foreground">Select campus landmark or type below</span>
+        <span className="text-xs text-muted-foreground">Select, type, or pin on map</span>
       </div>
 
-      {/* Predefined Quick-Select Landmark Pills */}
+      {/* Predefined landmark pills */}
       <div>
-        <p className="mb-2 text-xs font-medium text-muted-foreground">
-          Common Dispatch Points
-        </p>
+        <p className="mb-2 text-xs font-medium text-muted-foreground">Common Dispatch Points</p>
         <div className="flex flex-wrap gap-2">
           {locations.map((location: string) => {
             const isSelected = value === location;
-
             return (
               <button
                 key={location}
@@ -64,10 +63,7 @@ export function LocationPicker({
                 )}
               >
                 <MapPin
-                  className={cn(
-                    "size-3.5 shrink-0",
-                    isSelected ? "text-primary-foreground" : "text-muted-foreground"
-                  )}
+                  className={cn("size-3.5 shrink-0", isSelected ? "text-primary-foreground" : "text-muted-foreground")}
                   aria-hidden="true"
                 />
                 <span>{location}</span>
@@ -77,19 +73,18 @@ export function LocationPicker({
         </div>
       </div>
 
-      {/* Custom Location Text Input with Leading Icon & Clear Button */}
+      {/* Text input */}
       <div className="relative">
         <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
           <MapPin className="size-4 text-muted-foreground" aria-hidden="true" />
         </div>
-
         <input
           id="custom-location-input"
           type="text"
           value={value}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="Or type specific building, floor, room number, or street..."
+          placeholder="Or type building, floor, room, or street…"
           aria-label="Incident location"
           aria-invalid={Boolean(error)}
           className={cn(
@@ -100,7 +95,6 @@ export function LocationPicker({
             disabled && "cursor-not-allowed bg-muted/40 opacity-60"
           )}
         />
-
         {value && !disabled && (
           <button
             type="button"
@@ -112,6 +106,13 @@ export function LocationPicker({
           </button>
         )}
       </div>
+
+      {/* OpenStreetMap picker */}
+      {!disabled && (
+        <MapPickerInner
+          onLocationSelect={(address) => onChange(address)}
+        />
+      )}
 
       {error && (
         <p className="text-xs font-medium text-emergency" role="alert">

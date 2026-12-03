@@ -3,6 +3,7 @@ package com.rescuelink.service;
 import com.rescuelink.dto.CreateReportRequest;
 import com.rescuelink.dto.EmergencyReportResponse;
 import com.rescuelink.dto.FormOptionsResponse;
+import com.rescuelink.dto.ReportLookupResponse;
 import com.rescuelink.dto.ReportTrackingResponse;
 import com.rescuelink.entity.Assignment;
 import com.rescuelink.entity.EmergencyReport;
@@ -79,6 +80,55 @@ public class EmergencyReportServiceImpl implements EmergencyReportService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "No report found for this tracking link"));
         return ReportTrackingResponse.fromEntity(report);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReportLookupResponse findByReferenceAndPhone(String reference, String phone) {
+        Long id = parseReference(reference);
+        String wanted = normalizePhone(phone);
+        return (id == null || wanted.isEmpty() ? java.util.Optional.<EmergencyReport>empty()
+                : reportRepository.findById(id))
+                .filter(report -> report.getTrackingToken() != null)
+                .filter(report -> wanted.equals(normalizePhone(report.getReporterPhone())))
+                .map(report -> new ReportLookupResponse(
+                        "RPT-" + String.format("%04d", report.getId()), report.getTrackingToken()))
+                // Same answer for "no such report" and "wrong phone", so the
+                // lookup cannot be used to discover which reports exist.
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "No report matches that reference and phone number"));
+    }
+
+    /** "RPT-0071", "rpt 71", "#71" or "71" -> 71; null if there is no number. */
+    static Long parseReference(String reference) {
+        if (reference == null) {
+            return null;
+        }
+        String digits = reference.replaceAll("\\D", "");
+        if (digits.isEmpty() || digits.length() > 12) {
+            return null;
+        }
+        return Long.parseLong(digits);
+    }
+
+    /**
+     * Digits only, with Sri Lankan numbers in one form: "+94 77 123 4567",
+     * "0094771234567" and "077-123-4567" all become "0771234567".
+     */
+    static String normalizePhone(String phone) {
+        if (phone == null) {
+            return "";
+        }
+        String digits = phone.replaceAll("\\D", "");
+        if (digits.startsWith("0094")) {
+            digits = digits.substring(4);
+        } else if (digits.startsWith("94") && digits.length() == 11) {
+            digits = digits.substring(2);
+        }
+        if (digits.length() == 9) {
+            digits = "0" + digits;
+        }
+        return digits;
     }
 
     @Override

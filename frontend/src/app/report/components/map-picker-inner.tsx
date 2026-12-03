@@ -43,30 +43,11 @@ const DEFAULT_CENTER: LatLng = { lat: 6.7954, lng: 79.9009 };
 
 export default function MapPickerInner({ onLocationSelect, initialCoords }: Props) {
   const [marker, setMarker] = useState<LatLng | null>(initialCoords ?? null);
-  const [loading, setLoading] = useState(false);
 
   const handleMapClick = async (ll: LatLng) => {
     setMarker(ll);
-    setLoading(true);
     const address = await reverseGeocode(ll.lat, ll.lng);
-    setLoading(false);
     onLocationSelect(address, ll);
-  };
-
-  const handleGeolocate = () => {
-    if (!navigator.geolocation) return;
-    setLoading(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const ll = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setMarker(ll);
-        const address = await reverseGeocode(ll.lat, ll.lng);
-        setLoading(false);
-        onLocationSelect(address, ll);
-      },
-      () => setLoading(false),
-      { timeout: 8000 }
-    );
   };
 
   return (
@@ -86,22 +67,6 @@ export default function MapPickerInner({ onLocationSelect, initialCoords }: Prop
           {marker && <Marker position={[marker.lat, marker.lng]} />}
         </MapContainer>
 
-        {/* Use my location button — floats over the map */}
-        <button
-          type="button"
-          onClick={handleGeolocate}
-          disabled={loading}
-          className="absolute bottom-3 right-3 z-[1000] flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-medium shadow-md border border-border hover:bg-secondary transition-colors disabled:opacity-60"
-        >
-          {loading ? (
-            <span className="size-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent inline-block" />
-          ) : (
-            <svg className="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-            </svg>
-          )}
-          {loading ? "Locating…" : "Use my location"}
-        </button>
       </div>
 
       <p className="text-xs text-muted-foreground text-center">

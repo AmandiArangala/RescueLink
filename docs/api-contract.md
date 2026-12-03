@@ -23,6 +23,8 @@ Hospital Ambulance Emergency Dispatch System. Agreed contract, 16 November 2026.
 | GET    | `/reports/{id}`            | Dispatcher views one report                                   |
 | POST   | `/reports/{id}/resolve`    | Resolve an `IN_PROGRESS` report after its assignment is `COMPLETED` |
 | POST   | `/reports/{id}/cancel`     | Cancel a `PENDING` report                                     |
+| GET    | `/reports/track/{token}`   | Public: live status of one report by its tracking token       |
+| POST   | `/reports/track/lookup`    | Public: find a report by reference + phone; returns its tracking token |
 
 **POST /reports**
 
@@ -35,7 +37,17 @@ Hospital Ambulance Emergency Dispatch System. Agreed contract, 16 November 2026.
 }
 ```
 
-Returns `201 Created` with the report (status `PENDING`). Emits SSE `report.created`.
+Returns `201 Created` with the report (status `PENDING`) and its secret `trackingToken`. Emits SSE `report.created`.
+
+Public writes are limited per client address (`rescuelink.reports.max-per-client`, default 10 per `rescuelink.reports.rate-window` = 10 minutes, counted separately for `POST /reports` and the lookup). Over the limit: `429 TOO_MANY_REPORTS` / `TOO_MANY_LOOKUPS` with `Retry-After`.
+
+**POST /reports/track/lookup**
+
+```json
+{ "reference": "RPT-0071", "phone": "077 123 4567" }
+```
+
+Returns `200 { "reference": "RPT-0071", "trackingToken": "..." }` when both match (phone formats such as `+94 77...`, `0094...` and `077...` are treated as equal). A wrong phone and an unknown reference both return the same `404`.
 
 ## 3. Ambulance assignments (Member 2)
 
@@ -52,7 +64,7 @@ Returns `201 Created` with the report (status `PENDING`). Emits SSE `report.crea
 { "reportId": 12, "ambulanceId": "AMB-02" }
 ```
 
-Returns `201 Created` with status `AWAITING_RESPONSE`. Reservation uses a conditional update in one transaction to prevent double assignment:
+Returns `201 Created` with status `AWAITING_RESPONSE` and `assignedBy` (the signed-in dispatcher's username, kept as an audit trail). Reservation uses a conditional update in one transaction to prevent double assignment:
 
 ```sql
 UPDATE ambulances SET status = 'ASSIGNED'
@@ -60,7 +72,7 @@ WHERE id = ? AND status = 'AT_HOSPITAL' AND reachable = true;
 -- continue only if exactly 1 row changed; create assignment + set report ASSIGNED in the same transaction
 ```
 
-TLS delivery runs after the transaction commits. The response deadline is 30 seconds.
+TLS delivery runs after the transaction commits. The response deadline is 2 minutes (`rescuelink.assignment.response-timeout-seconds`, default 120).
 
 ## 4. Ambulance operator (Member 3)
 
@@ -116,6 +128,8 @@ Content-Type: text/event-stream
 | `ambulance.updated`  | Ambulance status or reachability changed             |
 | `alert`              | Timeout, decline, unreachable or delivery failure    |
 
+EventSource cannot send headers, so the stream is opened with `?access_token=<stream token>`: a 60-second token from `POST /auth/stream-token` (signed-in users). The login token is never accepted in a URL, and a stream token is refused on every other endpoint.
+
 The server sends a keep-alive every 15 seconds. After reconnecting, the frontend reloads current data through REST.
 
 ## 7. Simulator networking (not browser APIs)
@@ -125,7 +139,7 @@ The server sends a keep-alive every 15 seconds. After reconnecting, the frontend
 | NIO TCP: server M1, client M3       | 9001 | `HELLO` registration; `DELIVERED` and `CONFIRM` ACKs; `APPLY_DECISION` / `APPLY_STATUS` commands. Framing: 4-byte length prefix + UTF-8 JSON |
 | TLS: M2                             | 9443 | Encrypted assignment details sent to the simulator. The simulator acknowledges on TCP |
 | UDP: M4                             | 9002 | Heartbeat every 5 s: `HB\|AMB-02\|42\|1794846600000` (id, sequence, epoch ms). No heartbeat for more than 15 s means Unreachable |
-| ExecutorService + InetAddress: M5   | -    | Concurrent TLS delivery/retry jobs, 30 s assignment timer, 5 s confirmation timer, endpoint resolution |
+| ExecutorService + InetAddress: M5   | -    | Concurrent TLS delivery/retry jobs, 2 min assignment timer, 5 s confirmation timer, endpoint resolution |
 
 TLS code lives in `com.rescuelink.tls`. Ports are configured in `backend/src/main/resources/application.properties` (`rescuelink.*`).
 
@@ -137,7 +151,7 @@ TLS code lives in `com.rescuelink.tls`. Ports are configured in `backend/src/mai
 4. Operator accepts or declines through REST.
 5. Backend forwards the decision over TCP; simulator sends `CONFIRM`.
 6. Neon PostgreSQL is updated and SSE notifies dashboards.
-7. If declined or no response in 30 s, the report returns to `PENDING`.
+7. If declined or no response in 2 minutes, the report returns to `PENDING`.
 8. Operator requests `MISSION_COMPLETED`, then the ambulance goes `RETURNING` → `AT_HOSPITAL`. Dispatcher marks the report `RESOLVED`.
 
 Late or duplicate confirmations are ignored using assignment ID and state checks.

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CopyLinkButton } from "@/components/copy-link-button";
 import {
   CheckCircle2,
   MapPin,
@@ -90,20 +91,27 @@ export function ReportConfirmation({ report, onReset }: ReportConfirmationProps)
                 <div>
                   <p className="text-sm font-semibold text-foreground">Track this report live</p>
                   <p className="text-xs text-muted-foreground">
-                    Bookmark this link to follow the status, even after closing the page.
+                    Saved on this device under Track a report. Copy the link to follow it on
+                    another phone.
                   </p>
                 </div>
               </div>
+              <div className="flex shrink-0 gap-2">
+              <CopyLinkButton
+                path={`/report/track?token=${encodeURIComponent(report.trackingToken)}`}
+                className="flex-1 rounded-full sm:flex-none"
+              />
               <Link
                 href={`/report/track?token=${encodeURIComponent(report.trackingToken)}`}
                 className={buttonVariants({
                   variant: "default",
                   size: "sm",
-                  className: "w-full shrink-0 rounded-full sm:w-auto",
+                  className: "flex-1 rounded-full sm:flex-none",
                 })}
               >
                 Track status
               </Link>
+              </div>
             </div>
           )}
 

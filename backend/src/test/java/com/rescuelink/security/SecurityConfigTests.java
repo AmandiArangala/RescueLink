@@ -171,14 +171,47 @@ class SecurityConfigTests {
                 .andExpect(status().isOk());
     }
 
+    /** A 60-second stream token for {@code user}, as POST /auth/stream-token issues it. */
+    private String streamToken(AppUser user) {
+        return tokens.issueStreamToken(tokens.decoder().decode(tokens.issue(user).token())).token();
+    }
+
     @Test
     void eventStreamMustMatchTheSignedInRole() throws Exception {
         mockMvc.perform(get("/events").param("role", "DISPATCHER")
-                        .param("access_token", tokens.issue(AMB02).token()))
+                        .param("access_token", streamToken(AMB02)))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/events").param("role", "OPERATOR").param("ambulanceId", "AMB-01")
-                        .param("access_token", tokens.issue(AMB02).token()))
+                        .param("access_token", streamToken(AMB02)))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void signedInUserGetsAStreamToken() throws Exception {
+        mockMvc.perform(post("/auth/stream-token").header("Authorization", bearer(AMB02)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty());
+        mockMvc.perform(post("/auth/stream-token"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void loginTokenIsNeverAcceptedInAUrl() throws Exception {
+        // The long-lived login token must not travel in URLs (they end up in logs).
+        mockMvc.perform(get("/events").param("role", "OPERATOR").param("ambulanceId", "AMB-02")
+                        .param("access_token", tokens.issue(AMB02).token()))
+                .andExpect(status().isUnauthorized());
+        // ...and a URL token is ignored on every other endpoint.
+        mockMvc.perform(get("/ambulances").param("access_token", tokens.issue(DISPATCHER).token()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void streamTokenCannotCallTheApi() throws Exception {
+        mockMvc.perform(get("/operator/AMB-02/current").header("Authorization", "Bearer " + streamToken(AMB02)))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/auth/stream-token").header("Authorization", "Bearer " + streamToken(AMB02)))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

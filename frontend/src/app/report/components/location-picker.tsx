@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { MapPin, X } from "lucide-react";
+import { useState } from "react";
+import { LocateFixed, MapPin, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PREDEFINED_LOCATIONS } from "../constants";
 
@@ -16,6 +17,23 @@ interface LocationPickerProps {
   disabled?: boolean;
 }
 
+/** Turn coordinates into a readable address via the free OpenStreetMap
+ *  reverse geocoder; fall back to the raw coordinates if it is unreachable. */
+async function describeCoords(latitude: number, longitude: number): Promise<string> {
+  const coords = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+  try {
+    const response = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18`,
+      { headers: { Accept: "application/json" } },
+    );
+    if (!response.ok) return coords;
+    const data: { display_name?: string } = await response.json();
+    return data.display_name ? `${data.display_name} (${coords})` : coords;
+  } catch {
+    return coords;
+  }
+}
+
 export function LocationPicker({
   value,
   onChange,
@@ -28,8 +46,36 @@ export function LocationPicker({
       ? predefinedLocations
       : PREDEFINED_LOCATIONS;
 
+  const [locating, setLocating] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
+
   const handleClear = () => {
     if (!disabled) onChange("");
+  };
+
+  const detectLocation = () => {
+    setGeoError(null);
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGeoError("Location is not available in this browser. Please type the address.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude } = position.coords;
+        onChange(await describeCoords(latitude, longitude));
+        setLocating(false);
+      },
+      (positionError) => {
+        setLocating(false);
+        setGeoError(
+          positionError.code === positionError.PERMISSION_DENIED
+            ? "Location permission was denied. Please type the address instead."
+            : "Could not get your location. Please type the address instead.",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
+    );
   };
 
   return (
@@ -38,10 +84,30 @@ export function LocationPicker({
         <label htmlFor="custom-location-input" className="text-sm font-medium text-foreground">
           2. Incident Location <span className="text-emergency">*</span>
         </label>
-        <span className="text-xs text-muted-foreground">Select, type, or pin on map</span>
+        <span className="text-xs text-muted-foreground">Pin your location, pick a landmark, or type below</span>
       </div>
 
-      {/* Predefined landmark pills */}
+      {/* Use the device's real location */}
+      <button
+        type="button"
+        onClick={detectLocation}
+        disabled={disabled || locating}
+        className={cn(
+          "inline-flex items-center gap-2 rounded-xl border border-border bg-secondary/80 px-3.5 py-2 text-xs font-medium text-foreground transition-all duration-150 hover:bg-secondary hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2",
+          (disabled || locating) && "cursor-not-allowed opacity-60",
+        )}
+      >
+        <LocateFixed className={cn("size-4 shrink-0", locating && "animate-pulse")} aria-hidden="true" />
+        {locating ? "Pinning your location…" : "Use my current location"}
+      </button>
+
+      {geoError && (
+        <p className="text-xs font-medium text-emergency" role="alert">
+          {geoError}
+        </p>
+      )}
+
+      {/* Predefined Quick-Select Landmark Pills */}
       <div>
         <p className="mb-2 text-xs font-medium text-muted-foreground">Common Dispatch Points</p>
         <div className="flex flex-wrap gap-2">
@@ -107,7 +173,7 @@ export function LocationPicker({
         )}
       </div>
 
-      {/* OpenStreetMap picker */}
+      {/* OpenStreetMap click-to-pin map */}
       {!disabled && (
         <MapPickerInner
           onLocationSelect={(address) => onChange(address)}

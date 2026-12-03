@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       confirmations. Its queue is bounded; when full, the submitting thread
  *       runs the task itself instead of dropping it.</li>
  *   <li><b>timers</b> - a {@link ScheduledExecutorService} that only decides
- *       <em>when</em> something happens (delivery retry backoff, the 30 s
+ *       <em>when</em> something happens (delivery retry backoff, the 2 min
  *       response deadline, the 5 s confirmation window) and hands the work to
  *       the workers, so a slow job never delays another timer.</li>
  * </ul>

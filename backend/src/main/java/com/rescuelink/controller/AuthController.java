@@ -68,4 +68,17 @@ public class AuthController {
                 jwt.getClaimAsString(JwtTokenService.CLAIM_ROLE),
                 jwt.getClaimAsString(JwtTokenService.CLAIM_AMBULANCE_ID));
     }
+
+    /**
+     * A 60-second token for opening the live event stream ({@code GET /events?access_token=}),
+     * so the long-lived login token never has to appear in a URL.
+     */
+    @PostMapping("/stream-token")
+    public StreamTokenResponse streamToken(@AuthenticationPrincipal Jwt jwt) {
+        IssuedToken issued = tokens.issueStreamToken(jwt);
+        return new StreamTokenResponse(issued.token(), issued.expiresAt());
+    }
+
+    public record StreamTokenResponse(String token, java.time.Instant expiresAt) {
+    }
 }

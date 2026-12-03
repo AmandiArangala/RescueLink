@@ -20,9 +20,23 @@ export interface EmergencyReport {
 /**
  * Public-safe tracking view returned by GET /api/reports/track/{token}.
  */
+/**
+ * What the reporter sees. Follows the status, plus MISSION_COMPLETE: the crew
+ * has finished but a dispatcher has not closed the report yet.
+ */
+export type TrackingStage =
+  | "RECEIVED"
+  | "AMBULANCE_ASSIGNED"
+  | "CREW_RESPONDING"
+  | "MISSION_COMPLETE"
+  | "RESOLVED"
+  | "CANCELLED";
+
 export interface ReportTracking {
   reference: string;
   status: ReportStatus;
+  /** Sent by newer backends; derive it from `status` when missing. */
+  stage?: TrackingStage;
   emergencyType: EmergencyType;
   locationText: string;
   reportedAt: string;

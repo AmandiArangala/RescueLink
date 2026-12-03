@@ -21,12 +21,13 @@ import static org.mockito.Mockito.when;
 class ReportLookupTests {
 
     private final EmergencyReportRepository reports = mock(EmergencyReportRepository.class);
+    private final AssignmentRepository assignments = mock(AssignmentRepository.class);
     private EmergencyReportServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new EmergencyReportServiceImpl(
-                reports, mock(AssignmentRepository.class), mock(ApplicationEventPublisher.class));
+                reports, assignments, mock(ApplicationEventPublisher.class));
         EmergencyReport report = new EmergencyReport();
         report.setId(71L);
         report.setReporterPhone("+94 77 123 4567");
@@ -69,5 +70,22 @@ class ReportLookupTests {
         assertEquals("", EmergencyReportServiceImpl.normalizePhone(null));
         assertEquals(71L, EmergencyReportServiceImpl.parseReference("RPT-0071"));
         assertNull(EmergencyReportServiceImpl.parseReference("RPT"));
+    }
+
+    @Test
+    void trackingShowsMissionCompleteBeforeTheDispatcherCloses() {
+        EmergencyReport report = new EmergencyReport();
+        report.setId(102L);
+        report.setStatus(com.rescuelink.entity.ReportStatus.IN_PROGRESS);
+        when(reports.findByTrackingToken("tok")).thenReturn(Optional.of(report));
+
+        when(assignments.existsByReportIdAndStatus(102L,
+                com.rescuelink.entity.Assignment.AssignmentStatus.COMPLETED)).thenReturn(false);
+        assertEquals("CREW_RESPONDING", service.trackReport("tok").stage());
+
+        when(assignments.existsByReportIdAndStatus(102L,
+                com.rescuelink.entity.Assignment.AssignmentStatus.COMPLETED)).thenReturn(true);
+        assertEquals("MISSION_COMPLETE", service.trackReport("tok").stage());
+        assertEquals(com.rescuelink.entity.ReportStatus.IN_PROGRESS, service.trackReport("tok").status());
     }
 }
